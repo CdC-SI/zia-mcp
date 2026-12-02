@@ -14,7 +14,8 @@ Endpoints, variables d'environnement et outils : voir `README.md`.
   - `config/` : sécurité ;
   - `observability/` : `X-Correlation-Id` (filtre, MDC `correlation`, intercepteur `RestClient`) ;
   - `transport/` : contexte de transport MCP (`RequestCredentials` : jeton Blue, langue, corrélation) ;
-  - un package par système métier (ex. `gaime/` : client REST, propriétés, DTO) ;
+  - `navs/` : NAVS (`Navs` : normalisation, validation 756 + EAN-13, format `756.xxxx.xxxx.xx`) ;
+  - un package par système métier (ex. `gaime/` : client REST, propriétés, DTO, façade simulée) ;
   - `tools/` : outils MCP (`@McpTool`).
 
 ## Build & tests
@@ -23,6 +24,8 @@ Endpoints, variables d'environnement et outils : voir `README.md`.
 - Validation de référence : `mvn clean verify` (CI GitHub Actions) ; un seul test : `mvn -o test -Dtest=NomDuTest`.
 - Tests d'intégration `*IT` (failsafe, exécutés par `verify`) : application démarrée sur un port aléatoire et
   interrogée par un vrai client MCP (`McpServerIT`) ; les services externes sont simulés (serveur HTTP embarqué).
+  Le client envoie un jeton Blue signé par une clé de gateway de test (`support/TestBlueTokens`, clé publique
+  publiée par `@DynamicPropertySource`) : les IT passent aussi avec `-Pinternal`.
 - Couverture JaCoCo (unitaires + IT) vérifiée par `verify` : seuils `jacoco.minimum.line` / `jacoco.minimum.branch` du
   `pom.xml` (cliquet : ne jamais les baisser, les remonter quand la couverture progresse). Rapport :
   `target/site/jacoco/index.html`. Mockito est chargé comme agent Java (surefire/failsafe `argLine`).

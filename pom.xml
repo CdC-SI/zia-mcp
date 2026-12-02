@@ -20,8 +20,8 @@
         <spring-ai.version>2.1.0</spring-ai.version>
         <jacoco.version>0.8.15</jacoco.version>
         <!-- Seuils de couverture (cliquet : les relever au niveau atteint, ne jamais les baisser). -->
-        <jacoco.minimum.line>0.91</jacoco.minimum.line>
-        <jacoco.minimum.branch>0.94</jacoco.minimum.branch>
+        <jacoco.minimum.line>0.97</jacoco.minimum.line>
+        <jacoco.minimum.branch>0.95</jacoco.minimum.branch>
     </properties>
 
     <dependencies>
@@ -36,6 +36,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-restclient</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

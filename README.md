@@ -20,7 +20,31 @@ externes de la Centrale de Compensation. Chaque appel s'exécute avec les droits
 
 ## Outils
 
-_Aucun outil dans cette version (amorçage)._
+### `list_insured_documents`
+
+Documents du dossier GED (façade Gaime) d'un assuré, avec les droits de l'utilisateur (jeton Blue transmis à
+`GET /api/documents?navs=` et `GET /api/documents/types`). Lecture seule.
+
+| Argument | Requis | Description |
+|---|---|---|
+| `navs` | oui | NAVS à 13 chiffres (`756.1234.5678.97` ou `7561234567897`), validé (préfixe 756, clé EAN-13). |
+| `documentType` | non | Code du type, type externe, ou partie du libellé (casse et accents ignorés). |
+| `from`, `to` | non | Période incluse, dates `AAAA-MM-JJ`. |
+| `limit` | non | Nombre maximal de documents (défaut 50, plafonné à 200). |
+
+Documents supprimés exclus, tri du plus récent au plus ancien, libellés des types dans la langue d'`Accept-Language`
+(cache, repli fr/de/it puis code). Sorties :
+
+- succès : bloc `<insured_documents navs="…" total="…" returned="…" truncated="…">` avec une ligne d'en-tête
+  `date | type | type_code | description | comment | pages | business_item | external_id` et une ligne par document
+  (troncature annoncée) ;
+- aucun document : `<no_document_found>…</no_document_found>` ;
+- arguments invalides (NAVS, dates, `limit`) : `<error>…</error>`, sans appel à la façade ;
+- jeton absent ou refusé, droits insuffisants, façade injoignable ou en erreur : résultat MCP `isError` avec un
+  message lisible.
+
+Façade simulée (`ZIA_GAIME_STUB=true`) : dossier fictif de 8 documents (dont un supprimé) pour tout NAVS valide,
+dossier vide pour `756.0000.0000.02`.
 
 ## Configuration
 
@@ -28,6 +52,9 @@ _Aucun outil dans cette version (amorçage)._
 |---|---|---|
 | `SERVER_PORT` | `8089` | Port HTTP. |
 | `GATEWAY_PUBLIC_KEY` | — | Clé publique de la gateway pour valider le jeton Blue (profil `internal`). |
+| `GAIME_FACADE_BASE_URL` | `http://localhost:8084/gaime-facade` | URL de la façade Gaime, context path compris (dev : `https://gaime-d.zas.admin.ch/gaime-facade`). |
+| `GAIME_FACADE_READ_TIMEOUT` | `30s` | Délai de réponse de la façade. |
+| `ZIA_GAIME_STUB` | `false` | Façade simulée (dev local, e2e). Jamais en production. |
 
 ## Développement
 
