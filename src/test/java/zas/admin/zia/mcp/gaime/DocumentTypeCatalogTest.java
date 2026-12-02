@@ -67,6 +67,7 @@ class DocumentTypeCatalogTest {
         catalog.labels(FR);
         clock.advance(Duration.ofHours(7));
         assertThat(catalog.labels(FR).of("DEC")).isEqualTo("Décision");
+        assertThat(catalog.labels(FR).available()).isTrue();
 
         clock.advance(Duration.ofSeconds(30));
         assertThat(catalog.labels(FR).of("DEC")).isEqualTo("Décision");
@@ -82,6 +83,7 @@ class DocumentTypeCatalogTest {
         when(facade.documentTypes(FR)).thenThrow(new IllegalStateException("boom"));
 
         assertThat(shortCatalog.labels(FR).of("DEC")).isEqualTo("DEC");
+        assertThat(shortCatalog.labels(FR).available()).isFalse();
         clock.advance(Duration.ofSeconds(11));
         shortCatalog.labels(FR);
 

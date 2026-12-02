@@ -157,6 +157,19 @@ class InsuredDocumentsToolTest {
     }
 
     @Test
+    void labelsUnavailable_aTypeFilterWithoutCodeMatch_isARetryableError() {
+        when(facade.documentTypes(any())).thenThrow(new GaimeException(GaimeException.Kind.UNAVAILABLE, "ko", null));
+        when(facade.findDocuments(PARSED, CREDENTIALS)).thenReturn(List.of(document("b", "2025-02-01", "DEC")));
+
+        CallToolResult byLabel = tool.list(NAVS, "decision", null, null, null, CREDENTIALS);
+        assertThat(byLabel.isError()).isTrue();
+        assertThat(text(byLabel)).contains("momentanément indisponibles", "« decision »", "type_code");
+
+        assertThat(text(tool.list(NAVS, "DEC", null, null, null, CREDENTIALS))).contains("total=\"1\"", "| DEC | DEC |");
+        assertThat(text(tool.list(NAVS, null, null, null, null, CREDENTIALS))).contains("total=\"1\"");
+    }
+
+    @Test
     void invalidArguments_areErrorsWithoutCallingTheFacade() {
         assertThat(text(tool.list("756.1234.5678.98", null, null, null, null, CREDENTIALS)))
                 .startsWith("<error>NAVS invalide : la clé de contrôle")

@@ -62,14 +62,25 @@ public class GaimeFacadeClient implements GaimeFacade {
             LOG.warn("Façade Gaime ({}) : statut HTTP {}", operation, e.getStatusCode().value());
             throw fromStatus(e);
         } catch (ResourceAccessException e) {
-            LOG.warn("Façade Gaime ({}) injoignable : {}", operation, e.getMessage());
+            // Le message et les causes peuvent contenir l'URL (NAVS) ou des valeurs du dossier : DEBUG seulement.
+            LOG.warn("Façade Gaime ({}) injoignable ({})", operation, rootCauseType(e));
+            LOG.debug("Façade Gaime ({}) injoignable", operation, e);
             throw new GaimeException(GaimeException.Kind.UNAVAILABLE,
                     "La GED (façade Gaime) est injoignable ou ne répond pas à temps. Réessayer plus tard.", e);
         } catch (RestClientException e) {
-            LOG.warn("Façade Gaime ({}) : réponse inattendue", operation, e);
+            LOG.warn("Façade Gaime ({}) : réponse inattendue ({})", operation, rootCauseType(e));
+            LOG.debug("Façade Gaime ({}) : réponse inattendue", operation, e);
             throw new GaimeException(GaimeException.Kind.UNAVAILABLE,
                     "La GED (façade Gaime) a renvoyé une réponse inattendue.", e);
         }
+    }
+
+    private static String rootCauseType(Throwable e) {
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        return root.getClass().getSimpleName();
     }
 
     private static GaimeException fromStatus(RestClientResponseException e) {

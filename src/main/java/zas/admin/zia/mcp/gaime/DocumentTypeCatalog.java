@@ -15,6 +15,7 @@ import java.util.Map;
  * Libellés des types de documents Gaime, chargés depuis la façade (avec le jeton de l'utilisateur courant, la liste ne
  * dépend pas de l'utilisateur) et gardés en cache. Un échec de chargement n'empêche pas l'outil de répondre : les
  * libellés déjà connus (ou, à défaut, les codes) sont utilisés et le chargement est retenté une minute plus tard.
+ * Tant qu'aucun chargement n'a réussi, {@link Labels#available()} est faux : un filtre sur le libellé n'est pas fiable.
  */
 public class DocumentTypeCatalog {
 
@@ -28,6 +29,7 @@ public class DocumentTypeCatalog {
     private final Clock clock;
 
     private Map<String, Map<String, String>> labelsByCode = Map.of();
+    private boolean loaded;
     private Instant expiresAt = Instant.MIN;
 
     public DocumentTypeCatalog(GaimeFacade facade, Duration ttl, Clock clock) {
@@ -37,34 +39,43 @@ public class DocumentTypeCatalog {
     }
 
     /** Libellés dans la langue de l'utilisateur (rechargés si le cache a expiré). */
-    public Labels labels(RequestCredentials credentials) {
-        return new Labels(snapshot(credentials), credentials.language());
+    public synchronized Labels labels(RequestCredentials credentials) {
+        refreshIfExpired(credentials);
+        return new Labels(labelsByCode, credentials.language(), loaded);
     }
 
-    private synchronized Map<String, Map<String, String>> snapshot(RequestCredentials credentials) {
+    private void refreshIfExpired(RequestCredentials credentials) {
         Instant now = clock.instant();
         if (now.isBefore(expiresAt)) {
-            return labelsByCode;
+            return;
         }
         try {
-            Map<String, Map<String, String>> loaded = new HashMap<>();
+            Map<String, Map<String, String>> loadedLabels = new HashMap<>();
             for (GaimeDocumentType type : facade.documentTypes(credentials)) {
                 if (type.documentType() != null) {
-                    loaded.put(type.documentType(), type.labels());
+                    loadedLabels.put(type.documentType(), type.labels());
                 }
             }
-            labelsByCode = Map.copyOf(loaded);
+            labelsByCode = Map.copyOf(loadedLabels);
+            loaded = true;
             expiresAt = now.plus(ttl);
         } catch (RuntimeException e) {
             LOG.warn("Libellés des types de documents Gaime indisponibles ({}) : codes affichés à la place",
                     e.getMessage());
             expiresAt = now.plus(ttl.compareTo(RETRY_AFTER_FAILURE) < 0 ? ttl : RETRY_AFTER_FAILURE);
         }
-        return labelsByCode;
     }
 
-    /** Libellés des types pour une langue, avec repli sur les autres langues puis sur le code. */
-    public record Labels(Map<String, Map<String, String>> byCode, String language) {
+    /**
+     * Libellés des types pour une langue, avec repli sur les autres langues puis sur le code.
+     *
+     * @param available {@code false} tant qu'aucun chargement n'a réussi : seuls les codes sont alors connus
+     */
+    public record Labels(Map<String, Map<String, String>> byCode, String language, boolean available) {
+
+        public Labels(Map<String, Map<String, String>> byCode, String language) {
+            this(byCode, language, true);
+        }
 
         /** Libellé du type {@code code}, ou le code lui-même s'il est inconnu ({@code ""} si le code est absent). */
         public String of(String code) {

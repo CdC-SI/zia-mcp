@@ -111,6 +111,13 @@ public class InsuredDocumentsTool {
                     .toList();
             LOG.info("{} : {} document(s) dans le dossier, {} retenu(s)", NAME, documents.size(), matching.size());
             LOG.debug("{} : NAVS {}", NAME, navs);
+            if (matching.isEmpty() && typeFilter != null && labels != null && !labels.available()) {
+                // Sans libellés, le filtre n'a porté que sur les codes : une absence ne serait pas fiable.
+                return error("Les libellés des types de documents de la GED sont momentanément indisponibles : "
+                        + "le filtre de type « " + cell(typeFilter) + " » n'a pu être comparé qu'aux codes de type. "
+                        + "Réessayer plus tard, filtrer par code de type (colonne type_code) ou relancer sans filtre "
+                        + "de type.");
+            }
             if (matching.isEmpty()) {
                 return text(noDocument(navs, typeFilter, from, to, documents.isEmpty()));
             }
@@ -118,7 +125,9 @@ public class InsuredDocumentsTool {
         } catch (GaimeException e) {
             return error(e.getMessage());
         } catch (RuntimeException e) {
-            LOG.error("{} : erreur inattendue", NAME, e);
+            // Le message et les causes peuvent contenir des données de l'assuré : détail en DEBUG seulement.
+            LOG.error("{} : erreur inattendue ({})", NAME, e.getClass().getSimpleName());
+            LOG.debug("{} : erreur inattendue", NAME, e);
             return error("Erreur inattendue de zia-mcp lors de la consultation de la GED.");
         }
     }

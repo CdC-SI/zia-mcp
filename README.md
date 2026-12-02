@@ -41,7 +41,8 @@ Documents supprimés exclus, tri du plus récent au plus ancien, libellés des t
 - aucun document : `<no_document_found>…</no_document_found>` ;
 - arguments invalides (NAVS, dates, `limit`) : `<error>…</error>`, sans appel à la façade ;
 - jeton absent ou refusé, droits insuffisants, façade injoignable ou en erreur : résultat MCP `isError` avec un
-  message lisible.
+  message lisible ; de même si un filtre `documentType` ne correspond à aucun code alors que les libellés des types
+  n'ont pas encore pu être chargés (absence non fiable, réessayable).
 
 Façade simulée (`ZIA_GAIME_STUB=true`) : dossier fictif de 8 documents (dont un supprimé) pour tout NAVS valide,
 dossier vide pour `756.0000.0000.02`.
