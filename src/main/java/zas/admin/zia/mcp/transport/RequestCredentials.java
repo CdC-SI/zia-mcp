@@ -5,6 +5,7 @@ import org.slf4j.MDC;
 import zas.admin.zia.mcp.observability.CorrelationIdFilter;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -55,21 +56,27 @@ public record RequestCredentials(String bearer, String language, String correlat
     }
 
     /**
-     * Première langue prise en charge de l'en-tête {@code Accept-Language} (ex. {@code de-CH,de;q=0.9} → {@code de}),
-     * {@value #DEFAULT_LANGUAGE} sinon.
+     * Langue prise en charge de plus fort poids dans l'en-tête {@code Accept-Language} (ex. {@code de-CH,fr;q=0.8} →
+     * {@code de} ; les langues de poids nul sont exclues), {@value #DEFAULT_LANGUAGE} sinon ou si l'en-tête est mal
+     * formé.
      */
     public static String language(String acceptLanguage) {
         if (acceptLanguage == null || acceptLanguage.isBlank()) {
             return DEFAULT_LANGUAGE;
         }
-        for (String range : acceptLanguage.split(",")) {
-            String tag = range.split(";")[0].strip().toLowerCase(Locale.ROOT);
-            String primary = tag.split("[-_]")[0];
-            if (LANGUAGES.contains(primary)) {
-                return primary;
-            }
+        List<Locale.LanguageRange> ranges;
+        try {
+            // Triées par poids décroissant (ordre d'origine à poids égal).
+            ranges = Locale.LanguageRange.parse(acceptLanguage.replace('_', '-'));
+        } catch (IllegalArgumentException malformed) {
+            return DEFAULT_LANGUAGE;
         }
-        return DEFAULT_LANGUAGE;
+        return ranges.stream()
+                .filter(range -> range.getWeight() > 0)
+                .map(range -> range.getRange().split("-")[0].toLowerCase(Locale.ROOT))
+                .filter(LANGUAGES::contains)
+                .findFirst()
+                .orElse(DEFAULT_LANGUAGE);
     }
 
     /** Exécute {@code action} avec l'identifiant de corrélation dans le MDC (logs et appels sortants). */

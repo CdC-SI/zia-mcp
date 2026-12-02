@@ -24,10 +24,11 @@ public class TransportContextConfig {
 
     static McpTransportContext extract(ServerRequest request) {
         HttpHeaders headers = request.headers().asHttpHeaders();
-        String correlationId = headers.getFirst(CorrelationIdFilter.HEADER);
+        // Identifiant retenu par CorrelationIdFilter pour cette requête (même thread) : celui de l'en-tête s'il est
+        // valide, sinon celui qu'il a généré et renvoyé dans la réponse. L'en-tête ne sert qu'en l'absence du filtre.
+        String correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
         if (correlationId == null) {
-            // Identifiant généré par CorrelationIdFilter pour cette requête (même thread).
-            correlationId = MDC.get(CorrelationIdFilter.MDC_KEY);
+            correlationId = headers.getFirst(CorrelationIdFilter.HEADER);
         }
         return new RequestCredentials(
                 headers.getFirst(RequestCredentials.BLUE_HEADER),

@@ -27,6 +27,17 @@ class RequestCredentialsTest {
     }
 
     @Test
+    void language_honorsWeightsAndIgnoresMalformedValues() {
+        assertThat(RequestCredentials.language("de;q=0,fr;q=1")).isEqualTo("fr");
+        assertThat(RequestCredentials.language("fr;q=0.2,it;q=0.9")).isEqualTo("it");
+        assertThat(RequestCredentials.language("de;q=0")).isEqualTo("fr");
+        assertThat(RequestCredentials.language("*,de;q=0.5")).isEqualTo("de");
+        assertThat(RequestCredentials.language(";")).isEqualTo("fr");
+        assertThat(RequestCredentials.language("-")).isEqualTo("fr");
+        assertThat(RequestCredentials.language("de;q=abc")).isEqualTo("fr");
+    }
+
+    @Test
     void transportContext_roundTrip() {
         var credentials = new RequestCredentials("Bearer jwt", "it", "abc-1");
 

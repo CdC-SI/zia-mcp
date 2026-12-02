@@ -45,6 +45,18 @@ class TransportContextConfigTest {
     }
 
     @Test
+    void extract_prefersTheCorrelationIdResolvedByTheRequestFilter() {
+        // Filtre passé : en-tête invalide remplacé par un identifiant généré, renvoyé dans la réponse.
+        MDC.put(CorrelationIdFilter.MDC_KEY, "generated-id");
+        var servletRequest = new MockHttpServletRequest("POST", "/zia-mcp/mcp");
+        servletRequest.addHeader(CorrelationIdFilter.HEADER, "bad id");
+
+        var credentials = RequestCredentials.from(TransportContextConfig.extract(request(servletRequest)));
+
+        assertThat(credentials.correlationId()).isEqualTo("generated-id");
+    }
+
+    @Test
     void customizer_registersTheExtractor() {
         assertThat(new TransportContextConfig().transportContextExtractor()).isNotNull();
     }
