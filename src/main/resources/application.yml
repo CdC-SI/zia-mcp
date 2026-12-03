@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: zia-mcp
+  ai:
+    mcp:
+      server:
+        name: zia-mcp
+        version: @project.version@
+        # Sans état : chaque requête JSON-RPC est autonome (pas de session serveur), ce qui permet plusieurs replicas.
+        protocol: STATELESS
+        type: SYNC
+        instructions: >-
+          Outils de ZIA vers les systèmes métier de la Centrale de Compensation (dossiers d'assurés). Chaque appel
+          s'exécute avec les droits de l'utilisateur dont le jeton Blue accompagne la requête.
+        capabilities:
+          tool: true
+          resource: false
+          prompt: false
+          completion: false
+        streamable-http:
+          mcp-endpoint: /mcp
+zas:
+  security:
+    blue-token:
+      public-key: ${GATEWAY_PUBLIC_KEY:}
+      header-name: Blue
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+logging:
+  level:
+    root: INFO
+  pattern:
+    # Identifiant X-Correlation-Id de la requête (CorrelationIdFilter, MDC "correlation").
+    correlation: "[%X{correlation:-}] "
+server:
+  servlet:
+    context-path: /zia-mcp
+  port: ${SERVER_PORT:8089}
