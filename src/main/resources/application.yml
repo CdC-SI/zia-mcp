@@ -19,6 +19,15 @@ spring:
           completion: false
         streamable-http:
           mcp-endpoint: /mcp
+zia:
+  gaime:
+    # URL de la façade Gaime, context path compris (dev : https://gaime-d.zas.admin.ch/gaime-facade).
+    base-url: ${GAIME_FACADE_BASE_URL:http://localhost:8084/gaime-facade}
+    connect-timeout: 5s
+    read-timeout: ${GAIME_FACADE_READ_TIMEOUT:30s}
+    types-cache-ttl: 6h
+    # Façade simulée (dossier fictif) pour le dev local et les e2e ; jamais en production.
+    stub: ${ZIA_GAIME_STUB:false}
 zas:
   security:
     blue-token:
