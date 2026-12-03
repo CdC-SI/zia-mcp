@@ -111,7 +111,8 @@ public class InsuredDocumentsTool {
                     .toList();
             LOG.info("{} : {} document(s) dans le dossier, {} retenu(s)", NAME, documents.size(), matching.size());
             LOG.debug("{} : NAVS {}", NAME, navs);
-            if (matching.isEmpty() && typeFilter != null && labels != null && !labels.available()) {
+            if (matching.isEmpty() && typeFilter != null && labels != null && !labels.available()
+                    && documents.stream().anyMatch(inPeriod(from, to))) {
                 // Sans libellés, le filtre n'a porté que sur les codes : une absence ne serait pas fiable.
                 return error("Les libellés des types de documents de la GED sont momentanément indisponibles : "
                         + "le filtre de type « " + cell(typeFilter) + " » n'a pu être comparé qu'aux codes de type. "
@@ -169,7 +170,8 @@ public class InsuredDocumentsTool {
         String normalizedFilter = normalize(filter);
         return document -> filter.equalsIgnoreCase(document.documentType())
                 || filter.equalsIgnoreCase(document.externalType())
-                || normalize(labels.of(document.documentType())).contains(normalizedFilter);
+                || (labels.available()
+                    && normalize(labels.of(document.documentType())).contains(normalizedFilter));
     }
 
     private static String normalize(String value) {
