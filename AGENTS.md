@@ -15,7 +15,8 @@ Endpoints, variables d'environnement et outils : voir `README.md`.
   - `observability/` : `X-Correlation-Id` (filtre, MDC `correlation`, intercepteur `RestClient`) ;
   - `transport/` : contexte de transport MCP (`RequestCredentials` : jeton Blue, langue, corrélation) ;
   - `navs/` : NAVS (`Navs` : normalisation, validation 756 + EAN-13, format `756.xxxx.xxxx.xx`) ;
-  - un package par système métier (ex. `gaime/` : client REST, propriétés, DTO, façade simulée) ;
+  - un package par système métier (ex. `gaime/` : client REST, propriétés, DTO, façade simulée ; `person/` : registre
+    des personnes, bouchon `FakePersonRegistry` à données fictives en attendant le choix du WS) ;
   - `tools/` : outils MCP (`@McpTool`).
 
 ## Build & tests
