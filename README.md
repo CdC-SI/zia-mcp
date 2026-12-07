@@ -64,7 +64,9 @@ mvn -o clean verify                 # tests unitaires, *IT, couverture JaCoCo
 mvn -o spring-boot:run              # serveur local sur http://localhost:8089/zia-mcp/mcp
 ```
 
-Sans le profil Maven `internal`, toutes les requêtes sont autorisées (dev local, CI GitHub). Le `Jenkinsfile` construit
-avec `-Pinternal` (validation du jeton Blue par `zas-common-security-starter`).
+Le profil Maven `internal` (registre interne ZAS) est utilisé par le `Jenkinsfile` (`-Pinternal`) : il valide le jeton
+Blue (`zas-common-security-starter`) et ajoute les adaptateurs des librairies internes (`src/internal/java`, tests dans
+`src/internal-test/java`). Sans ce profil (dev local, CI GitHub), toutes les requêtes sont autorisées et les
+implémentations de repli du code commun s'appliquent.
 
 Conventions pour contribuer (agents compris) : `AGENTS.md`.
