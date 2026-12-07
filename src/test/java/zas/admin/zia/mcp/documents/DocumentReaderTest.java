@@ -44,9 +44,13 @@ class DocumentReaderTest {
     }
 
     private static DocumentReadingProperties properties(int maxChars, int ocrBatchPages) {
+        return properties(maxChars, ocrBatchPages, 2_000_000);
+    }
+
+    private static DocumentReadingProperties properties(int maxChars, int ocrBatchPages, long maxDocumentChars) {
         return new DocumentReadingProperties(maxChars, Duration.ofSeconds(30), DataSize.ofMegabytes(10),
                 DataSize.ofMegabytes(50), Duration.ofSeconds(1), Duration.ofSeconds(2), ocrBatchPages, 20,
-                Duration.ofMinutes(15), 20, DataSize.ofMegabytes(200));
+                Duration.ofMinutes(15), 20, DataSize.ofMegabytes(200), maxDocumentChars);
     }
 
     private DocumentReader reader(DocumentReadingProperties properties) {
@@ -132,7 +136,7 @@ class DocumentReaderTest {
     void read_unknownSize_checksTheDownloadedContent() {
         DocumentReadingProperties small = new DocumentReadingProperties(24000, Duration.ofSeconds(30),
                 DataSize.ofBytes(10), DataSize.ofBytes(10), Duration.ofSeconds(1), Duration.ofSeconds(2), 8, 20,
-                Duration.ofMinutes(15), 20, DataSize.ofMegabytes(200));
+                Duration.ofMinutes(15), 20, DataSize.ofMegabytes(200), 2_000_000);
         when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, null, false));
         when(facade.pdfContent(eq(ID), anyLong(), eq(CREDENTIALS))).thenReturn(new byte[11]);
 
@@ -254,6 +258,35 @@ class DocumentReaderTest {
             assertThat(page.text()).hasSize(1000);
         });
         assertThat(excerpt.nextFromPage()).isEqualTo(2);
+    }
+
+    @Test
+    void read_pagesBeyondTheDocumentTextLimit_areUnreadable() {
+        document(TestPdfs.pdf("A".repeat(1500), "B".repeat(1500), "Fin"));
+
+        DocumentExcerpt excerpt = reader(properties(5000, 8, 1000)).read(ID, 1, CREDENTIALS);
+
+        assertThat(excerpt.totalPages()).isEqualTo(3);
+        assertThat(excerpt.pages()).extracting(DocumentExcerpt.Page::unreadableReason)
+                .containsExactly(null, DocumentReader.TEXT_LIMIT, DocumentReader.TEXT_LIMIT);
+        assertThat(excerpt.pages().get(1).text()).isNull();
+        assertThat(excerpt.nextFromPage()).isNull();
+    }
+
+    @Test
+    void read_longOcrText_isBoundedLikeANativePage() {
+        document(TestPdfs.pdf(TestPdfs.SCANNED));
+        when(ocr.available()).thenReturn(true);
+        when(ocr.submit(any(), anyString(), anyList(), any())).thenReturn("job-1");
+        when(ocr.progress("job-1", CREDENTIALS))
+                .thenReturn(new DocumentOcr.Progress(Map.of(1, "O".repeat(5000)), Set.of(), true));
+
+        DocumentExcerpt excerpt = reader(properties(1000, 8)).read(ID, 1, CREDENTIALS);
+
+        assertThat(excerpt.pages()).singleElement().satisfies(page -> {
+            assertThat(page.truncated()).isTrue();
+            assertThat(page.text()).hasSize(1000);
+        });
     }
 
     @Test

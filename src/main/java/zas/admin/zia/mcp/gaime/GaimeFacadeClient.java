@@ -36,6 +36,8 @@ public class GaimeFacadeClient implements GaimeFacade {
     private static final ParameterizedTypeReference<List<GaimeDocument>> DOCUMENTS = new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<List<GaimeDocumentType>> TYPES = new ParameterizedTypeReference<>() {};
     private static final String DOWNLOAD_REQUESTS = "/api/documents/download-requests";
+    /** Variable d'URI : sa valeur est entièrement encodée ({@code +}, accolades, etc.). */
+    private static final String EXTERNAL_ID = "{externalId}";
     private static final long MAX_ARRAY_SIZE = Integer.MAX_VALUE - 8L;
 
     private final RestClient restClient;
@@ -76,8 +78,8 @@ public class GaimeFacadeClient implements GaimeFacade {
     @Override
     public byte[] pdfContent(String externalId, long maxBytes, RequestCredentials credentials) {
         return call("content", credentials, DOCUMENT_NOT_FOUND, () -> restClient.get()
-                .uri(uri -> uri.path("/api/documents").queryParam("externalId", externalId)
-                        .queryParam("pdf", true).build())
+                .uri(uri -> uri.path("/api/documents").queryParam("externalId", EXTERNAL_ID)
+                        .queryParam("pdf", true).build(externalId))
                 .header(RequestCredentials.BLUE_HEADER, credentials.bearer())
                 .exchange((request, response) -> limitedContent(response, maxBytes)));
     }
@@ -85,8 +87,8 @@ public class GaimeFacadeClient implements GaimeFacade {
     @Override
     public String requestPdfDownload(String externalId, RequestCredentials credentials) {
         TaskReference task = required(call("download-request", credentials, DOCUMENT_NOT_FOUND, () -> restClient.post()
-                .uri(uri -> uri.path(DOWNLOAD_REQUESTS).queryParam("externalId", externalId)
-                        .queryParam("pdf", true).build())
+                .uri(uri -> uri.path(DOWNLOAD_REQUESTS).queryParam("externalId", EXTERNAL_ID)
+                        .queryParam("pdf", true).build(externalId))
                 .header(RequestCredentials.BLUE_HEADER, credentials.bearer())
                 .retrieve()
                 .body(TaskReference.class)), "download-request");

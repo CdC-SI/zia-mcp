@@ -25,45 +25,73 @@ final class PdfPages {
     private static final Pattern TRAILING_SPACES = Pattern.compile("[ \\t\\x0B\\f\\r]+\\n");
     private static final Pattern BLANK_LINES = Pattern.compile("\\n{3,}");
 
+    /** Texte des pages extraites (les premières), {@code null} pour une page numérisée. */
     private final List<String> texts;
+    private final int pageCount;
+    private final long textChars;
 
-    private PdfPages(List<String> texts) {
+    private PdfPages(List<String> texts, int pageCount, long textChars) {
         this.texts = texts;
+        this.pageCount = pageCount;
+        this.textChars = textChars;
     }
 
     /**
+     * Le texte gardé est borné : chaque page à {@code maxPageChars} caractères, le document entier à
+     * {@code maxTotalChars} (plus une page) ; au-delà, les pages suivantes ne sont pas extraites.
+     *
      * @param minTextChars lettres et chiffres en dessous desquels une page avec image est numérisée
      * @throws DocumentReadException PDF invalide ou protégé
      */
-    static PdfPages parse(byte[] pdf, int minTextChars) {
+    static PdfPages parse(byte[] pdf, int minTextChars, int maxPageChars, long maxTotalChars) {
         try (PDDocument document = Loader.loadPDF(pdf)) {
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
             List<String> texts = new ArrayList<>();
-            for (int number = 1; number <= document.getNumberOfPages(); number++) {
+            long total = 0;
+            int pageCount = document.getNumberOfPages();
+            for (int number = 1; number <= pageCount && total < maxTotalChars; number++) {
                 stripper.setStartPage(number);
                 stripper.setEndPage(number);
                 String text = clean(stripper.getText(document));
                 boolean scanned = usefulChars(text) < minTextChars && drawsImage(document.getPage(number - 1));
-                texts.add(scanned ? null : text);
+                String kept = scanned ? null : cap(text, maxPageChars);
+                total += kept == null ? 0 : kept.length();
+                texts.add(kept);
             }
-            return new PdfPages(Collections.unmodifiableList(texts));
+            return new PdfPages(Collections.unmodifiableList(texts), pageCount, total);
         } catch (IOException | RuntimeException e) {
             throw new DocumentReadException("Le document n'a pas pu être lu : fichier PDF invalide ou protégé.", e);
         }
     }
 
     int pageCount() {
-        return texts.size();
+        return pageCount;
     }
 
-    /** Texte de la page {@code number} (à partir de 1), {@code null} si la page est numérisée. */
+    /** {@code false} pour une page au-delà de la limite de texte du document : elle n'a pas été extraite. */
+    boolean extracted(int number) {
+        return number <= texts.size();
+    }
+
+    /**
+     * Texte de la page {@code number} (à partir de 1), {@code null} si la page est numérisée ou n'a pas été extraite.
+     */
     String text(int number) {
-        return texts.get(number - 1);
+        return extracted(number) ? texts.get(number - 1) : null;
     }
 
     boolean scanned(int number) {
-        return text(number) == null;
+        return extracted(number) && texts.get(number - 1) == null;
+    }
+
+    /** Caractères de texte gardés. */
+    long textChars() {
+        return textChars;
+    }
+
+    static String cap(String text, int maxChars) {
+        return text.length() > maxChars ? text.substring(0, maxChars) : text;
     }
 
     static String clean(String text) {

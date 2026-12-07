@@ -25,7 +25,10 @@ import java.time.Duration;
  *                              comme numérisée (OCR)
  * @param cacheTtl              durée de vie d'un document ouvert (texte, OCR en cours) pour la lecture des pages suivantes
  * @param cacheMaxEntries       documents ouverts gardés au plus
- * @param cacheMaxSize          taille cumulée au plus des PDF gardés pour l'OCR des pages suivantes
+ * @param cacheMaxSize          taille cumulée au plus des documents ouverts gardés (PDF en attente d'OCR et
+ *                              textes, 2 octets par caractère)
+ * @param maxDocumentChars      caractères de texte extraits au plus d'un document (chaque page étant bornée à
+ *                              {@code maxChars}) ; les pages suivantes ne sont pas lues
  */
 @Validated
 @ConfigurationProperties("zia.documents")
@@ -40,5 +43,6 @@ public record DocumentReadingProperties(
         @DefaultValue("20") @Min(0) int minTextChars,
         @NotNull @DefaultValue("15m") Duration cacheTtl,
         @DefaultValue("20") @Min(1) int cacheMaxEntries,
-        @NotNull @DefaultValue("200MB") DataSize cacheMaxSize) {
+        @NotNull @DefaultValue("200MB") DataSize cacheMaxSize,
+        @DefaultValue("2000000") @Min(1000) long maxDocumentChars) {
 }

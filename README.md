@@ -112,8 +112,8 @@ Hors de la liste blanche par défaut du backend. Pour l'essayer : ajouter `get_p
 | `ZIA_OCR_ENABLED` | `false` | OCR des pages numérisées par zia-translation (profil `internal`, `jweb-translation-starter`). |
 | `TRANSLATION_URL` | — | URL de l'API de zia-translation (`…/api/translation`), requise si `ZIA_OCR_ENABLED`. |
 
-Autres réglages de lecture (`zia.documents.*` : intervalles de suivi, taille des lots d'OCR, cache) : voir
-`DocumentReadingProperties`.
+Autres réglages de lecture (`zia.documents.*` : intervalles de suivi, taille des lots d'OCR, cache, texte
+extrait au plus d'un document) : voir `DocumentReadingProperties`.
 
 ## Développement
 

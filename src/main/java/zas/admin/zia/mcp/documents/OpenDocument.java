@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Document ouvert par {@link DocumentReader} et gardé en cache pour la lecture des pages suivantes : préparation par
@@ -19,11 +20,14 @@ final class OpenDocument {
     /** PDF gardé tant que des pages numérisées restent à lire par OCR (lu sans verrou par {@link DocumentCache}). */
     volatile byte[] pdf;
     PdfPages pages;
+    /** Textes OCR ; ajout par {@link #putOcrText} pour comptabiliser leur taille. */
     final Map<Integer, String> ocrTexts = new HashMap<>();
     /** Pages qui ne seront pas lues, avec la raison. */
     final Map<Integer, String> unreadable = new HashMap<>();
     String ocrJobId;
     final Set<Integer> ocrPending = new TreeSet<>();
+    /** Caractères de texte gardés (natif et OCR), lus sans verrou par {@link DocumentCache}. */
+    private final AtomicLong textChars = new AtomicLong();
 
     OpenDocument(GaimeDocumentDetails details) {
         this.details = details;
@@ -31,6 +35,16 @@ final class OpenDocument {
 
     boolean loaded() {
         return pages != null;
+    }
+
+    void load(PdfPages pages) {
+        this.pages = pages;
+        textChars.set(pages.textChars());
+    }
+
+    void putOcrText(int number, String text) {
+        String previous = ocrTexts.put(number, text);
+        textChars.addAndGet(text.length() - (previous == null ? 0L : previous.length()));
     }
 
     /** Texte de la page (natif ou OCR), {@code null} s'il n'est pas (encore) connu. */
@@ -57,8 +71,9 @@ final class OpenDocument {
         pdf = null;
     }
 
+    /** PDF et textes gardés (2 octets par caractère). */
     long retainedBytes() {
         byte[] retained = pdf;
-        return retained == null ? 0 : retained.length;
+        return (retained == null ? 0 : retained.length) + 2 * textChars.get();
     }
 }

@@ -28,6 +28,7 @@ public class DocumentReader {
     static final String DELETED = "Ce document a été supprimé de la GED.";
     static final String OCR_UNAVAILABLE = "page numérisée : OCR non disponible";
     static final String OCR_FAILED = "page numérisée : l'OCR n'a pas pu la lire";
+    static final String TEXT_LIMIT = "page non lue : le texte du document dépasse la limite de lecture de ZIA";
 
     private static final Logger LOG = LoggerFactory.getLogger(DocumentReader.class);
     private static final long MEGABYTE = 1024 * 1024;
@@ -100,6 +101,7 @@ public class DocumentReader {
                         + totalPages + " page(s)).");
             }
             readScannedPages(document, fromPage, credentials, deadline);
+            cache.evict();
             DocumentExcerpt excerpt = excerpt(document, fromPage);
             LOG.info("read_insured_document : {} page(s) lue(s) sur {} à partir de la page {} (OCR : {}), suite : {}",
                     excerpt.pages().size(), totalPages, fromPage,
@@ -158,15 +160,23 @@ public class DocumentReader {
         if (pdf.length == 0) {
             throw new DocumentReadException("Le document est vide dans la GED.", null);
         }
-        document.pages = PdfPages.parse(pdf, properties.minTextChars());
+        document.load(PdfPages.parse(pdf, properties.minTextChars(), maxPageChars(),
+                properties.maxDocumentChars()));
         boolean ocrAvailable = ocr.available();
         for (int number = 1; number <= document.pages.pageCount(); number++) {
-            if (document.pages.scanned(number) && !ocrAvailable) {
+            if (!document.pages.extracted(number)) {
+                document.unreadable.put(number, TEXT_LIMIT);
+            } else if (document.pages.scanned(number) && !ocrAvailable) {
                 document.unreadable.put(number, OCR_UNAVAILABLE);
             }
         }
         document.pdf = pdf;
         document.releasePdfIfDone();
+    }
+
+    /** Un caractère de plus que le budget d'un appel : la page renvoyée est alors signalée tronquée. */
+    private int maxPageChars() {
+        return properties.maxChars() + 1;
     }
 
     private long maxBytes() {
@@ -238,7 +248,8 @@ public class DocumentReader {
             }
             for (Map.Entry<Integer, String> page : progress.texts().entrySet()) {
                 if (document.ocrPending.remove(page.getKey())) {
-                    document.ocrTexts.put(page.getKey(), PdfPages.clean(page.getValue()));
+                    document.putOcrText(page.getKey(),
+                            PdfPages.cap(PdfPages.clean(page.getValue()), maxPageChars()));
                 }
             }
             for (Integer page : progress.failedPages()) {

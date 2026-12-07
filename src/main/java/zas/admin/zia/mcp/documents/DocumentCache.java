@@ -16,7 +16,7 @@ import java.util.Map;
 /**
  * Documents ouverts, par utilisateur (empreinte du jeton Blue) et document : un document n'est jamais servi depuis le
  * cache à un autre jeton, qui repasse par la façade et ses droits. Durée de vie fixe, nombre d'entrées et taille
- * cumulée des PDF gardés bornés (les moins récemment utilisés sont évincés).
+ * cumulée des PDF et textes gardés bornés (les moins récemment utilisés sont évincés).
  */
 final class DocumentCache {
 

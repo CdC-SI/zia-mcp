@@ -210,6 +210,17 @@ class GaimeFacadeClientTest {
     }
 
     @Test
+    void pdfContent_andRequestPdfDownload_encodeTheExternalId() {
+        server.expect(requestTo(BASE_URL + "/api/documents?externalId=a%2Bb%7Bc%7D%20d&pdf=true"))
+                .andRespond(withSuccess(new byte[]{1}, MediaType.APPLICATION_PDF));
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests?externalId=a%2Bb%7Bc%7D%20d&pdf=true"))
+                .andRespond(withSuccess("{\"taskId\":\"t1\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.pdfContent("a+b{c} d", 10, CREDENTIALS)).containsExactly(1);
+        assertThat(client.requestPdfDownload("a+b{c} d", CREDENTIALS)).isEqualTo("t1");
+    }
+
+    @Test
     void content_stopsReadingBeyondTheLimit_andMapsErrorStatuses() {
         server.expect(requestTo(BASE_URL + "/api/documents?externalId=d1&pdf=true"))
                 .andRespond(withSuccess(new byte[]{1, 2, 3, 4, 5}, MediaType.APPLICATION_PDF));

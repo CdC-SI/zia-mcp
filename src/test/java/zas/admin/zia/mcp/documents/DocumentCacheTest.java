@@ -78,6 +78,19 @@ class DocumentCacheTest {
     }
 
     @Test
+    void retainedBytes_countsThePdfAndTheTexts() {
+        OpenDocument document = document(10);
+        document.load(PdfPages.parse(TestPdfs.pdf("abcde", TestPdfs.SCANNED), 20, 100, 1000));
+
+        assertThat(document.retainedBytes()).isEqualTo(10 + 2 * 5);
+
+        document.putOcrText(2, "xyz");
+        document.putOcrText(2, "xy");
+        document.pdf = null;
+        assertThat(document.retainedBytes()).isEqualTo(2 * (5 + 2));
+    }
+
+    @Test
     void evict_dropsExpiredEntries_andRemoveForgetsADocument() {
         DocumentCache cache = new DocumentCache(5, 1000, Duration.ofMinutes(15), clock);
         cache.putIfAbsent("a", document(0));
