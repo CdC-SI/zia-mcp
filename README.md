@@ -76,6 +76,27 @@ cours) reste en cache, par utilisateur, pour les appels suivants. Sorties :
 Façade simulée : PDF générés (texte ASCII fictif), la page 2 de `stub-0004` est une image (page numérisée) ;
 `stub-0007` est supprimé.
 
+### `get_person_info` (bouchon)
+
+Identité d'un assuré à partir de son NAVS. **Bouchon à données fictives** (`FakePersonRegistry`) : aucun registre
+réel n'est consulté ; le service cible (WS UPI ou autre), son jeton et ses droits restent à choisir. Lecture seule.
+
+| Argument | Requis | Description |
+|---|---|---|
+| `navs` | oui | NAVS à 13 chiffres, validé comme pour `list_insured_documents`. |
+
+Sorties :
+
+- succès : bloc `<person navs="…" fictitious="true">` (`last_name`, `first_name`, `birth_date`, `sex`, `nationality`,
+  `navs_active`), suivi d'une `<reading_note>` demandant à l'agent de signaler des données fictives ; identité
+  déterministe dérivée du NAVS ;
+- NAVS inconnu (`756.0000.0000.02`) : `<no_person_found>…</no_person_found>` ;
+- NAVS invalide : `<error>…</error>`.
+
+Hors de la liste blanche par défaut du backend. Pour l'essayer : ajouter `get_person_info` à `ZIA_MCP_TOOLS` et à
+`ZIA_TOOLS_APPROVAL_REQUIRED_TOOLS` (copilot-backend). Le backend ne reconnaît pas encore `<no_person_found>` comme
+« aucun résultat » (`ToolCallRecorder`) ni de libellé d'étape côté frontend : à ajouter avec l'implémentation réelle.
+
 ## Configuration
 
 | Variable | Défaut | Rôle |
