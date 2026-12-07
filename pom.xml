@@ -65,7 +65,10 @@
 
     <profiles>
         <profile>
-            <!-- Validation du jeton Blue (registre interne ZAS, Jenkins) ; sans ce profil, tout est autorisé. -->
+            <!--
+                Dépendances du registre interne ZAS (Jenkins, zia.ps1) : validation du jeton Blue (sans ce profil, tout
+                est autorisé) et adaptateurs de src/internal (sans ce profil, les bouchons du code commun s'appliquent).
+            -->
             <id>internal</id>
             <dependencies>
                 <dependency>
@@ -74,6 +77,40 @@
                     <version>4.0.0</version>
                 </dependency>
             </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>add-internal-sources</id>
+                                <phase>generate-sources</phase>
+                                <goals>
+                                    <goal>add-source</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>src/internal/java</source>
+                                    </sources>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>add-internal-test-sources</id>
+                                <phase>generate-test-sources</phase>
+                                <goals>
+                                    <goal>add-test-source</goal>
+                                </goals>
+                                <configuration>
+                                    <sources>
+                                        <source>src/internal-test/java</source>
+                                    </sources>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
     </profiles>
 

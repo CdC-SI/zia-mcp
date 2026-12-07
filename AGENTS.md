@@ -29,9 +29,15 @@ Endpoints, variables d'environnement et outils : voir `README.md`.
 - Couverture JaCoCo (unitaires + IT) vérifiée par `verify` : seuils `jacoco.minimum.line` / `jacoco.minimum.branch` du
   `pom.xml` (cliquet : ne jamais les baisser, les remonter quand la couverture progresse). Rapport :
   `target/site/jacoco/index.html`. Mockito est chargé comme agent Java (surefire/failsafe `argLine`).
-- Profil Maven `internal` : ajoute `zas-common-security-starter` (validation du jeton Blue). Utilisé par le
-  `Jenkinsfile` (`mvn -B clean verify -Pinternal`), indisponible sur GitHub. Sans ce profil, toutes les requêtes sont
-  autorisées (dev local, CI GitHub).
+- Profil Maven `internal` : dépendances du registre interne ZAS, indisponible sur GitHub. Utilisé par le `Jenkinsfile`
+  (`mvn -B clean verify -Pinternal`) et par `zia.ps1` du workspace (`-NoInternal` pour s'en passer). Il ajoute
+  `zas-common-security-starter` (validation du jeton Blue ; sans ce profil, toutes les requêtes sont autorisées) et,
+  par `build-helper-maven-plugin`, les sources `src/internal/java` et les tests `src/internal-test/java`.
+- **Dépendance du registre interne = adaptateur dans `src/internal`** : le code commun (`src/main/java`) définit une
+  interface et une implémentation de repli (bouchon ou fonction dégradée, `@ConditionalOnMissingBean`) ; l'adaptateur
+  qui utilise la librairie interne vit dans `src/internal/java` (même arborescence de packages), avec ses tests dans
+  `src/internal-test/java`, et la dépendance est déclarée dans le profil `internal`. Le code commun ne référence jamais
+  une classe interne : la CI GitHub (sans registre) compile et teste tout le reste.
 
 ## Conventions de code
 
