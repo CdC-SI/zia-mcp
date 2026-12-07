@@ -12,6 +12,8 @@ public class GaimeException extends RuntimeException {
         UNAUTHORIZED,
         /** Droits insuffisants de l'utilisateur. */
         FORBIDDEN,
+        /** Document inconnu ou supprimé. */
+        NOT_FOUND,
         /** Façade injoignable, en erreur ou trop lente. */
         UNAVAILABLE
     }
@@ -21,6 +23,12 @@ public class GaimeException extends RuntimeException {
     public GaimeException(Kind kind, String message, Throwable cause) {
         super(message, cause);
         this.kind = kind;
+    }
+
+    /** Aucun jeton utilisateur : la façade n'est pas appelée. */
+    public static GaimeException missingToken() {
+        return new GaimeException(Kind.UNAUTHORIZED,
+                "Aucun jeton utilisateur n'accompagne la requête : la GED ne peut pas être consultée.", null);
     }
 
     public Kind kind() {

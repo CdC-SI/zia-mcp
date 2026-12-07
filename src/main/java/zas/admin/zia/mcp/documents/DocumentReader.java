@@ -1,0 +1,299 @@
+package zas.admin.zia.mcp.documents;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import zas.admin.zia.mcp.gaime.GaimeDocumentDetails;
+import zas.admin.zia.mcp.gaime.GaimeDownloadTask;
+import zas.admin.zia.mcp.gaime.GaimeException;
+import zas.admin.zia.mcp.gaime.GaimeFacade;
+import zas.admin.zia.mcp.transport.RequestCredentials;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * Lecture d'un document du dossier GED par pages : métadonnées et PDF par la façade Gaime (téléchargement direct ou
+ * préparation asynchrone pour un document volumineux), texte des pages par PDFBox, OCR des pages numérisées par
+ * {@link DocumentOcr}. Chaque appel respecte un budget de caractères et un budget de temps : les pages prêtes sont
+ * renvoyées avec la page à demander pour la suite ; le document ouvert (et l'OCR en cours) reste en cache pour l'appel
+ * suivant. Aucun contenu ni identifiant de document n'est journalisé au-delà du niveau DEBUG.
+ */
+public class DocumentReader {
+
+    static final String DELETED = "Ce document a été supprimé de la GED.";
+    static final String OCR_UNAVAILABLE = "page numérisée : OCR non disponible";
+    static final String OCR_FAILED = "page numérisée : l'OCR n'a pas pu la lire";
+
+    private static final Logger LOG = LoggerFactory.getLogger(DocumentReader.class);
+    private static final long MEGABYTE = 1024 * 1024;
+    private static final Pattern UNSAFE_FILENAME_CHARS = Pattern.compile("[^A-Za-z0-9._-]");
+
+    /** Attente entre deux suivis (remplaçable dans les tests). */
+    @FunctionalInterface
+    interface Sleeper {
+        void sleep(Duration duration) throws InterruptedException;
+    }
+
+    private final GaimeFacade facade;
+    private final DocumentOcr ocr;
+    private final DocumentReadingProperties properties;
+    private final Clock clock;
+    private final Sleeper sleeper;
+    private final DocumentCache cache;
+
+    public DocumentReader(GaimeFacade facade, DocumentOcr ocr, DocumentReadingProperties properties) {
+        this(facade, ocr, properties, Clock.systemUTC(), duration -> Thread.sleep(duration.toMillis()));
+    }
+
+    DocumentReader(GaimeFacade facade, DocumentOcr ocr, DocumentReadingProperties properties, Clock clock,
+                   Sleeper sleeper) {
+        this.facade = facade;
+        this.ocr = ocr;
+        this.properties = properties;
+        this.clock = clock;
+        this.sleeper = sleeper;
+        this.cache = new DocumentCache(properties.cacheMaxEntries(), properties.cacheMaxSize().toBytes(),
+                properties.cacheTtl(), clock);
+    }
+
+    /**
+     * Pages du document à partir de {@code fromPage}.
+     *
+     * @throws GaimeException           document inconnu, supprimé ou refusé, façade indisponible
+     * @throws DocumentReadException    document trop volumineux, vide ou illisible
+     * @throws IllegalArgumentException {@code fromPage} au-delà de la dernière page
+     */
+    public DocumentExcerpt read(String externalId, int fromPage, RequestCredentials credentials) {
+        if (credentials.bearer() == null) {
+            throw GaimeException.missingToken();
+        }
+        Instant deadline = clock.instant().plus(properties.timeBudget());
+        String key = DocumentCache.key(credentials, externalId);
+        OpenDocument document = cache.get(key);
+        if (document == null) {
+            document = open(externalId, credentials);
+            cache.put(key, document);
+        }
+        synchronized (document) {
+            if (!document.loaded()) {
+                try {
+                    if (!prepare(document, credentials, deadline)) {
+                        return new DocumentExcerpt(document.details, 0, fromPage, List.of(), fromPage,
+                                DocumentExcerpt.Pending.DOCUMENT_PREPARING);
+                    }
+                } catch (RuntimeException e) {
+                    cache.remove(key);
+                    throw e;
+                }
+                cache.evict();
+            }
+            int totalPages = document.pages.pageCount();
+            if (fromPage > totalPages) {
+                throw new IllegalArgumentException("fromPage au-delà de la dernière page du document ("
+                        + totalPages + " page(s)).");
+            }
+            readScannedPages(document, fromPage, credentials, deadline);
+            DocumentExcerpt excerpt = excerpt(document, fromPage);
+            LOG.info("read_insured_document : {} page(s) lue(s) sur {} à partir de la page {} (OCR : {}), suite : {}",
+                    excerpt.pages().size(), totalPages, fromPage,
+                    excerpt.pages().stream().filter(DocumentExcerpt.Page::ocr).count(), excerpt.nextFromPage());
+            LOG.debug("read_insured_document : document {}", externalId);
+            return excerpt;
+        }
+    }
+
+    private OpenDocument open(String externalId, RequestCredentials credentials) {
+        GaimeDocumentDetails details = facade.document(externalId, credentials);
+        if (details.deleted()) {
+            throw new GaimeException(GaimeException.Kind.NOT_FOUND, DELETED, null);
+        }
+        Long size = details.contentLength();
+        if (size != null && size > properties.maxSize().toBytes()) {
+            throw tooLarge(size);
+        }
+        OpenDocument document = new OpenDocument(details);
+        if (size != null && size > properties.directDownloadMaxSize().toBytes()) {
+            document.downloadTaskId = facade.requestPdfDownload(externalId, credentials);
+        }
+        return document;
+    }
+
+    /** Charge le PDF ; {@code false} si la préparation par la façade n'est pas terminée dans le budget de temps. */
+    private boolean prepare(OpenDocument document, RequestCredentials credentials, Instant deadline) {
+        if (document.downloadTaskId == null) {
+            load(document, facade.pdfContent(document.details.externalId(), credentials));
+            return true;
+        }
+        while (true) {
+            GaimeDownloadTask task = facade.downloadTask(document.downloadTaskId, credentials);
+            if (task.completed()) {
+                load(document, facade.downloadedContent(document.downloadTaskId, credentials));
+                document.downloadTaskId = null;
+                return true;
+            }
+            if (task.failed()) {
+                LOG.warn("read_insured_document : préparation du document en échec par la façade");
+                throw new GaimeException(GaimeException.Kind.UNAVAILABLE,
+                        "La GED n'a pas pu préparer ce document. Réessayer plus tard.", null);
+            }
+            if (!pause(properties.downloadPollInterval(), deadline)) {
+                return false;
+            }
+        }
+    }
+
+    private void load(OpenDocument document, byte[] pdf) {
+        if (pdf.length > properties.maxSize().toBytes()) {
+            throw tooLarge(pdf.length);
+        }
+        if (pdf.length == 0) {
+            throw new DocumentReadException("Le document est vide dans la GED.", null);
+        }
+        document.pages = PdfPages.parse(pdf, properties.minTextChars());
+        boolean ocrAvailable = ocr.available();
+        for (int number = 1; number <= document.pages.pageCount(); number++) {
+            if (document.pages.scanned(number) && !ocrAvailable) {
+                document.unreadable.put(number, OCR_UNAVAILABLE);
+            }
+        }
+        document.pdf = pdf;
+        document.releasePdfIfDone();
+    }
+
+    private DocumentReadException tooLarge(long size) {
+        return new DocumentReadException("Le document est trop volumineux pour être lu par ZIA (" + megabytes(size)
+                + " Mo, maximum " + megabytes(properties.maxSize().toBytes()) + " Mo).", null);
+    }
+
+    private static long megabytes(long bytes) {
+        return Math.max(1, Math.round((double) bytes / MEGABYTE));
+    }
+
+    /** OCR en cours (lancé par un appel précédent) puis, s'il est terminé, OCR des pages numérisées à lire. */
+    private void readScannedPages(OpenDocument document, int fromPage, RequestCredentials credentials,
+                                  Instant deadline) {
+        for (int round = 0; round < 2; round++) {
+            if (document.ocrJobId == null && !submitOcr(document, fromPage, credentials)) {
+                return;
+            }
+            if (!pollOcr(document, credentials, deadline)) {
+                return;
+            }
+        }
+    }
+
+    /** Lance l'OCR des prochaines pages numérisées ; {@code false} s'il n'y en a pas. */
+    private boolean submitOcr(OpenDocument document, int fromPage, RequestCredentials credentials) {
+        List<Integer> batch = new ArrayList<>();
+        int chars = 0;
+        for (int number = fromPage; number <= document.pages.pageCount()
+                && batch.size() < properties.ocrBatchPages() && chars < properties.maxChars(); number++) {
+            if (document.awaitsOcr(number)) {
+                batch.add(number);
+            } else {
+                String text = document.text(number);
+                chars += text == null ? 0 : text.length();
+            }
+        }
+        if (batch.isEmpty()) {
+            return false;
+        }
+        try {
+            document.ocrJobId = ocr.submit(document.pdf, filename(document.details), batch, credentials);
+            document.ocrPending.addAll(batch);
+            return true;
+        } catch (RuntimeException e) {
+            LOG.warn("read_insured_document : OCR indisponible ({})", e.getClass().getSimpleName());
+            LOG.debug("read_insured_document : OCR indisponible", e);
+            batch.forEach(number -> document.unreadable.put(number, OCR_FAILED));
+            document.releasePdfIfDone();
+            return false;
+        }
+    }
+
+    /** Suit le job d'OCR jusqu'à sa fin ou l'échéance ; {@code true} s'il est terminé. */
+    private boolean pollOcr(OpenDocument document, RequestCredentials credentials, Instant deadline) {
+        while (true) {
+            DocumentOcr.Progress progress;
+            try {
+                progress = ocr.progress(document.ocrJobId, credentials);
+            } catch (RuntimeException e) {
+                LOG.warn("read_insured_document : suivi de l'OCR en échec ({})", e.getClass().getSimpleName());
+                LOG.debug("read_insured_document : suivi de l'OCR en échec", e);
+                finishOcr(document);
+                return false;
+            }
+            for (Map.Entry<Integer, String> page : progress.texts().entrySet()) {
+                if (document.ocrPending.remove(page.getKey())) {
+                    document.ocrTexts.put(page.getKey(), PdfPages.clean(page.getValue()));
+                }
+            }
+            for (Integer page : progress.failedPages()) {
+                if (document.ocrPending.remove(page)) {
+                    document.unreadable.put(page, OCR_FAILED);
+                }
+            }
+            if (progress.finished() || document.ocrPending.isEmpty()) {
+                finishOcr(document);
+                return true;
+            }
+            if (!pause(properties.ocrPollInterval(), deadline)) {
+                return false;
+            }
+        }
+    }
+
+    private static void finishOcr(OpenDocument document) {
+        document.ocrPending.forEach(page -> document.unreadable.put(page, OCR_FAILED));
+        document.ocrPending.clear();
+        document.ocrJobId = null;
+        document.releasePdfIfDone();
+    }
+
+    private boolean pause(Duration interval, Instant deadline) {
+        if (clock.instant().plus(interval).isAfter(deadline)) {
+            return false;
+        }
+        try {
+            sleeper.sleep(interval);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private DocumentExcerpt excerpt(OpenDocument document, int fromPage) {
+        List<DocumentExcerpt.Page> pages = new ArrayList<>();
+        int chars = 0;
+        int maxChars = properties.maxChars();
+        for (int number = fromPage; number <= document.pages.pageCount(); number++) {
+            if (document.awaitsOcr(number)) {
+                // Sans job en cours, la page n'a pas été soumise (budget de l'appel atteint) : simple suite.
+                return new DocumentExcerpt(document.details, document.pages.pageCount(), fromPage, pages, number,
+                        document.ocrJobId != null ? DocumentExcerpt.Pending.OCR_RUNNING : DocumentExcerpt.Pending.NONE);
+            }
+            String text = document.text(number);
+            int length = text == null ? 0 : text.length();
+            if (!pages.isEmpty() && chars + length > maxChars) {
+                return new DocumentExcerpt(document.details, document.pages.pageCount(), fromPage, pages, number,
+                        DocumentExcerpt.Pending.NONE);
+            }
+            boolean truncated = length > maxChars;
+            pages.add(new DocumentExcerpt.Page(number, truncated ? text.substring(0, maxChars) : text,
+                    document.ocrTexts.containsKey(number), truncated, document.unreadable.get(number)));
+            chars += Math.min(length, maxChars);
+        }
+        return new DocumentExcerpt(document.details, document.pages.pageCount(), fromPage, pages, null,
+                DocumentExcerpt.Pending.NONE);
+    }
+
+    private static String filename(GaimeDocumentDetails details) {
+        return UNSAFE_FILENAME_CHARS.matcher(details.externalId()).replaceAll("_") + ".pdf";
+    }
+}

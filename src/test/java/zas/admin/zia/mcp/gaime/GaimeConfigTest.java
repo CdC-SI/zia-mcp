@@ -5,9 +5,11 @@ import org.springframework.web.client.RestClient;
 import zas.admin.zia.mcp.navs.Navs;
 import zas.admin.zia.mcp.transport.RequestCredentials;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class GaimeConfigTest {
 
@@ -34,5 +36,37 @@ class GaimeConfigTest {
         assertThat(stub.findDocuments(Navs.parse(StubGaimeFacade.EMPTY_FOLDER_NAVS), credentials)).isEmpty();
         assertThat(stub.documentTypes(credentials)).extracting(GaimeDocumentType::documentType)
                 .contains("DEC_RENTE", "CORRESP");
+    }
+
+    @Test
+    void stub_servesTheDocumentsAsPdf_directlyOrPrepared() {
+        var stub = new StubGaimeFacade();
+        var credentials = new RequestCredentials(null, "fr", "c");
+
+        GaimeDocumentDetails details = stub.document("stub-0001", credentials);
+        byte[] pdf = stub.pdfContent("stub-0001", credentials);
+        assertThat(details.nbPages()).isEqualTo(4);
+        assertThat(details.contentLength()).isEqualTo(pdf.length);
+        assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        assertThat(stub.document("stub-0007", credentials).deleted()).isTrue();
+
+        String taskId = stub.requestPdfDownload(StubGaimeFacade.SCANNED_DOCUMENT, credentials);
+        GaimeDownloadTask task = stub.downloadTask(taskId, credentials);
+        assertThat(task.taskId()).isEqualTo(taskId);
+        assertThat(task.completed()).isTrue();
+        assertThat(new String(stub.downloadedContent(taskId, credentials), 0, 5, StandardCharsets.US_ASCII))
+                .isEqualTo("%PDF-");
+    }
+
+    @Test
+    void stub_unknownDocumentOrTask_isNotFound() {
+        var stub = new StubGaimeFacade();
+        var credentials = new RequestCredentials(null, "fr", "c");
+
+        assertThatThrownBy(() -> stub.document("inconnu", credentials))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND));
+        assertThatThrownBy(() -> stub.downloadTask("autre", credentials)).isInstanceOf(GaimeException.class);
+        assertThatThrownBy(() -> stub.downloadedContent(null, credentials)).isInstanceOf(GaimeException.class);
     }
 }

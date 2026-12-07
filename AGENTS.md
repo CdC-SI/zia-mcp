@@ -16,6 +16,8 @@ Endpoints, variables d'environnement et outils : voir `README.md`.
   - `transport/` : contexte de transport MCP (`RequestCredentials` : jeton Blue, langue, corrélation) ;
   - `navs/` : NAVS (`Navs` : normalisation, validation 756 + EAN-13, format `756.xxxx.xxxx.xx`) ;
   - un package par système métier (ex. `gaime/` : client REST, propriétés, DTO, façade simulée) ;
+  - `documents/` : lecture des documents GED (`DocumentReader` : PDF par la façade, texte par PDFBox, OCR des pages
+    numérisées par `DocumentOcr`, cache par jeton, budgets de caractères et de temps) ;
   - `tools/` : outils MCP (`@McpTool`).
 
 ## Build & tests
@@ -34,7 +36,8 @@ Endpoints, variables d'environnement et outils : voir `README.md`.
   `zas-common-security-starter` (validation du jeton Blue ; sans ce profil, toutes les requêtes sont autorisées) et,
   par `build-helper-maven-plugin`, les sources `src/internal/java` et les tests `src/internal-test/java`.
 - **Dépendance du registre interne = adaptateur dans `src/internal`** : le code commun (`src/main/java`) définit une
-  interface et une implémentation de repli (bouchon ou fonction dégradée, `@ConditionalOnMissingBean`) ; l'adaptateur
+  interface et une implémentation de repli (bouchon ou fonction dégradée, choisie par
+  `ObjectProvider.getIfAvailable(Repli::new)` à l'injection, ex. `DocumentsConfig`) ; l'adaptateur
   qui utilise la librairie interne vit dans `src/internal/java` (même arborescence de packages), avec ses tests dans
   `src/internal-test/java`, et la dépendance est déclarée dans le profil `internal`. Le code commun ne référence jamais
   une classe interne : la CI GitHub (sans registre) compile et teste tout le reste.
