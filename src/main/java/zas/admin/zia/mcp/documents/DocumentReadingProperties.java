@@ -27,8 +27,8 @@ import java.time.Duration;
  * @param cacheMaxEntries       documents ouverts gardés au plus
  * @param cacheMaxSize          taille cumulée au plus des documents ouverts gardés (PDF en attente d'OCR et
  *                              textes, 2 octets par caractère)
- * @param maxDocumentChars      caractères de texte extraits au plus d'un document (chaque page étant bornée à
- *                              {@code maxChars}) ; les pages suivantes ne sont pas lues
+ * @param maxDocumentChars      caractères de texte (natif et OCR) gardés au plus pour un document, chaque page étant
+ *                              bornée à {@code maxChars} ; les pages suivantes ne sont pas lues
  */
 @Validated
 @ConfigurationProperties("zia.documents")

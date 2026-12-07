@@ -47,6 +47,10 @@ final class OpenDocument {
         textChars.addAndGet(text.length() - (previous == null ? 0L : previous.length()));
     }
 
+    long textChars() {
+        return textChars.get();
+    }
+
     /** Texte de la page (natif ou OCR), {@code null} s'il n'est pas (encore) connu. */
     String text(int number) {
         String text = pages.text(number);

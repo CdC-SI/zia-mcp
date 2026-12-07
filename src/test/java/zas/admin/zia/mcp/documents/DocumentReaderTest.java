@@ -274,6 +274,37 @@ class DocumentReaderTest {
     }
 
     @Test
+    void read_ocrResultsBeyondTheDocumentTextLimit_areNotKept() {
+        document(TestPdfs.pdf(TestPdfs.SCANNED, TestPdfs.SCANNED, TestPdfs.SCANNED));
+        when(ocr.available()).thenReturn(true);
+        when(ocr.submit(any(), anyString(), eq(List.of(1, 2, 3)), any())).thenReturn("job-1");
+        when(ocr.progress("job-1", CREDENTIALS)).thenReturn(new DocumentOcr.Progress(
+                Map.of(1, "A".repeat(1500), 2, "B".repeat(1500), 3, "C".repeat(1500)), Set.of(), true));
+
+        DocumentExcerpt excerpt = reader(properties(5000, 8, 1000)).read(ID, 1, CREDENTIALS);
+
+        assertThat(excerpt.pages()).extracting(DocumentExcerpt.Page::unreadableReason)
+                .containsExactly(null, DocumentReader.TEXT_LIMIT, DocumentReader.TEXT_LIMIT);
+        assertThat(excerpt.pages().getFirst().text()).hasSize(1500);
+    }
+
+    @Test
+    void read_noOcrIsSubmitted_onceTheDocumentTextLimitIsReached() {
+        document(TestPdfs.pdf(TestPdfs.SCANNED, TestPdfs.SCANNED, TestPdfs.SCANNED));
+        when(ocr.available()).thenReturn(true);
+        when(ocr.submit(any(), anyString(), eq(List.of(1)), any())).thenReturn("job-1");
+        when(ocr.progress("job-1", CREDENTIALS))
+                .thenReturn(new DocumentOcr.Progress(Map.of(1, "A".repeat(1500)), Set.of(), true));
+
+        DocumentExcerpt excerpt = reader(properties(5000, 1, 1000)).read(ID, 1, CREDENTIALS);
+
+        assertThat(excerpt.pages()).extracting(DocumentExcerpt.Page::unreadableReason)
+                .containsExactly(null, DocumentReader.TEXT_LIMIT, DocumentReader.TEXT_LIMIT);
+        assertThat(excerpt.nextFromPage()).isNull();
+        verify(ocr, times(1)).submit(any(), anyString(), anyList(), any());
+    }
+
+    @Test
     void read_longOcrText_isBoundedLikeANativePage() {
         document(TestPdfs.pdf(TestPdfs.SCANNED));
         when(ocr.available()).thenReturn(true);

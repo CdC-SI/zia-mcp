@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
@@ -179,6 +180,11 @@ public class DocumentReader {
         return properties.maxChars() + 1;
     }
 
+    /** Texte gardé (natif et OCR) au moins égal à la limite du document. */
+    private boolean textLimitReached(OpenDocument document) {
+        return document.textChars() >= properties.maxDocumentChars();
+    }
+
     private long maxBytes() {
         return properties.maxSize().toBytes();
     }
@@ -207,6 +213,16 @@ public class DocumentReader {
 
     /** Lance l'OCR des prochaines pages numérisées ; {@code false} s'il n'y en a pas. */
     private boolean submitOcr(OpenDocument document, int fromPage, RequestCredentials credentials) {
+        if (textLimitReached(document)) {
+            // Comme pour le texte natif : au-delà de la limite du document, les pages restantes ne sont pas lues.
+            for (int number = 1; number <= document.pages.pageCount(); number++) {
+                if (document.awaitsOcr(number)) {
+                    document.unreadable.put(number, TEXT_LIMIT);
+                }
+            }
+            document.releasePdfIfDone();
+            return false;
+        }
         List<Integer> batch = new ArrayList<>();
         int chars = 0;
         for (int number = fromPage; number <= document.pages.pageCount()
@@ -246,8 +262,13 @@ public class DocumentReader {
                 finishOcr(document);
                 return false;
             }
-            for (Map.Entry<Integer, String> page : progress.texts().entrySet()) {
-                if (document.ocrPending.remove(page.getKey())) {
+            for (Map.Entry<Integer, String> page : new TreeMap<>(progress.texts()).entrySet()) {
+                if (!document.ocrPending.remove(page.getKey())) {
+                    continue;
+                }
+                if (textLimitReached(document)) {
+                    document.unreadable.put(page.getKey(), TEXT_LIMIT);
+                } else {
                     document.putOcrText(page.getKey(),
                             PdfPages.cap(PdfPages.clean(page.getValue()), maxPageChars()));
                 }
