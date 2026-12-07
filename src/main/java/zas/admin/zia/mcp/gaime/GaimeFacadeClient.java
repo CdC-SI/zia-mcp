@@ -5,6 +5,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -12,6 +14,8 @@ import org.springframework.web.client.RestClientResponseException;
 import zas.admin.zia.mcp.navs.Navs;
 import zas.admin.zia.mcp.transport.RequestCredentials;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -32,6 +36,7 @@ public class GaimeFacadeClient implements GaimeFacade {
     private static final ParameterizedTypeReference<List<GaimeDocument>> DOCUMENTS = new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<List<GaimeDocumentType>> TYPES = new ParameterizedTypeReference<>() {};
     private static final String DOWNLOAD_REQUESTS = "/api/documents/download-requests";
+    private static final long MAX_ARRAY_SIZE = Integer.MAX_VALUE - 8L;
 
     private final RestClient restClient;
 
@@ -69,13 +74,12 @@ public class GaimeFacadeClient implements GaimeFacade {
     }
 
     @Override
-    public byte[] pdfContent(String externalId, RequestCredentials credentials) {
-        return content(call("content", credentials, DOCUMENT_NOT_FOUND, () -> restClient.get()
+    public byte[] pdfContent(String externalId, long maxBytes, RequestCredentials credentials) {
+        return call("content", credentials, DOCUMENT_NOT_FOUND, () -> restClient.get()
                 .uri(uri -> uri.path("/api/documents").queryParam("externalId", externalId)
                         .queryParam("pdf", true).build())
                 .header(RequestCredentials.BLUE_HEADER, credentials.bearer())
-                .retrieve()
-                .body(byte[].class)));
+                .exchange((request, response) -> limitedContent(response, maxBytes)));
     }
 
     @Override
@@ -99,12 +103,26 @@ public class GaimeFacadeClient implements GaimeFacade {
     }
 
     @Override
-    public byte[] downloadedContent(String taskId, RequestCredentials credentials) {
-        return content(call("download-content", credentials, TASK_NOT_FOUND, () -> restClient.get()
+    public byte[] downloadedContent(String taskId, long maxBytes, RequestCredentials credentials) {
+        return call("download-content", credentials, TASK_NOT_FOUND, () -> restClient.get()
                 .uri(DOWNLOAD_REQUESTS + "/{taskId}/content", taskId)
                 .header(RequestCredentials.BLUE_HEADER, credentials.bearer())
-                .retrieve()
-                .body(byte[].class)));
+                .exchange((request, response) -> limitedContent(response, maxBytes)));
+    }
+
+    /**
+     * Corps d'une réponse de contenu, lu au plus jusqu'à {@code maxBytes + 1} octets (un document trop volumineux n'est
+     * jamais chargé en entier) ; un statut d'erreur est levé comme par {@code retrieve()}.
+     */
+    private static byte[] limitedContent(ClientHttpResponse response, long maxBytes) throws IOException {
+        HttpStatusCode status = response.getStatusCode();
+        if (status.isError()) {
+            throw new RestClientResponseException("Façade Gaime : statut HTTP " + status.value(), status,
+                    response.getStatusText(), response.getHeaders(), null, null);
+        }
+        try (InputStream body = response.getBody()) {
+            return body.readNBytes((int) Math.min(maxBytes + 1, MAX_ARRAY_SIZE));
+        }
     }
 
     /** Réponse de {@code POST /api/documents/download-requests}. */
@@ -119,10 +137,6 @@ public class GaimeFacadeClient implements GaimeFacade {
                     "La GED (façade Gaime) a renvoyé une réponse inattendue.", null);
         }
         return body;
-    }
-
-    private static byte[] content(byte[] body) {
-        return body == null ? new byte[0] : body;
     }
 
     /** Appel de la façade ; {@code notFoundMessage} : message d'un 404 ({@code null} : erreur de la façade). */

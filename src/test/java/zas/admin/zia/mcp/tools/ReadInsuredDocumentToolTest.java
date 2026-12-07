@@ -39,6 +39,7 @@ class ReadInsuredDocumentToolTest {
             new DocumentTypeCatalog.Labels(Map.of("DEC", Map.of("fr", "Décision de rente")), "fr");
 
     private final DocumentReader reader = mock(DocumentReader.class);
+    private DocumentTypeCatalog catalog;
     private ReadInsuredDocumentTool tool;
 
     @BeforeEach
@@ -46,8 +47,10 @@ class ReadInsuredDocumentToolTest {
         GaimeFacade facade = mock(GaimeFacade.class);
         when(facade.documentTypes(any())).thenReturn(List.of(
                 new GaimeDocumentType("DEC", Map.of("fr", "Décision de rente"))));
-        tool = new ReadInsuredDocumentTool(reader, new DocumentTypeCatalog(facade, Duration.ofHours(1),
-                Clock.systemUTC()));
+        catalog = new DocumentTypeCatalog(facade, Duration.ofHours(1), Clock.systemUTC());
+        tool = new ReadInsuredDocumentTool(reader, catalog);
+        // Libellés chargés par list_insured_documents, appelé avant la lecture.
+        catalog.labels(CREDENTIALS);
     }
 
     private static String text(CallToolResult result) {
@@ -73,6 +76,17 @@ class ReadInsuredDocumentToolTest {
                 .contains("<page number=\"2\">\nMontant : 2150 CHF\n</page>\n")
                 .doesNotContain("reading_note")
                 .endsWith("</insured_document>");
+    }
+
+    @Test
+    void coldCatalog_showsTheTypeCode_withoutCallingTheFacade() {
+        GaimeFacade facade = mock(GaimeFacade.class);
+        ReadInsuredDocumentTool cold = new ReadInsuredDocumentTool(reader,
+                new DocumentTypeCatalog(facade, Duration.ofHours(1), Clock.systemUTC()));
+        when(reader.read("d-1", 1, CREDENTIALS)).thenReturn(excerpt(List.of(), null, Pending.NONE));
+
+        assertThat(text(cold.read("d-1", 1, CREDENTIALS))).contains("type=\"DEC\" type_code=\"DEC\"");
+        verifyNoInteractions(facade);
     }
 
     @Test

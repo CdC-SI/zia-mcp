@@ -205,8 +205,26 @@ class GaimeFacadeClientTest {
                 .andRespond(withSuccess(new byte[]{1, 2, 3}, MediaType.APPLICATION_PDF));
         server.expect(requestTo(BASE_URL + "/api/documents?externalId=d1&pdf=true")).andRespond(withSuccess());
 
-        assertThat(client.pdfContent("d1", CREDENTIALS)).containsExactly(1, 2, 3);
-        assertThat(client.pdfContent("d1", CREDENTIALS)).isEmpty();
+        assertThat(client.pdfContent("d1", 10, CREDENTIALS)).containsExactly(1, 2, 3);
+        assertThat(client.pdfContent("d1", 10, CREDENTIALS)).isEmpty();
+    }
+
+    @Test
+    void content_stopsReadingBeyondTheLimit_andMapsErrorStatuses() {
+        server.expect(requestTo(BASE_URL + "/api/documents?externalId=d1&pdf=true"))
+                .andRespond(withSuccess(new byte[]{1, 2, 3, 4, 5}, MediaType.APPLICATION_PDF));
+        server.expect(requestTo(BASE_URL + "/api/documents?externalId=d2&pdf=true"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests/t1/content"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThat(client.pdfContent("d1", 2, CREDENTIALS)).containsExactly(1, 2, 3);
+        assertThatThrownBy(() -> client.pdfContent("d2", 2, CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND));
+        assertThatThrownBy(() -> client.downloadedContent("t1", 2, CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.FORBIDDEN));
     }
 
     @Test
@@ -236,7 +254,7 @@ class GaimeFacadeClientTest {
                 .andRespond(withStatus(HttpStatus.NOT_FOUND));
 
         assertThat(client.downloadTask("t1", CREDENTIALS).completed()).isTrue();
-        assertThat(client.downloadedContent("t1", CREDENTIALS)).containsExactly(4);
+        assertThat(client.downloadedContent("t1", 10, CREDENTIALS)).containsExactly(4);
         assertThatThrownBy(() -> client.downloadTask("t2", CREDENTIALS))
                 .isInstanceOfSatisfying(GaimeException.class, e -> {
                     assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND);

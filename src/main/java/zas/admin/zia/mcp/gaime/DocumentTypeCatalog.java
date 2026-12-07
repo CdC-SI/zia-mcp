@@ -45,14 +45,11 @@ public class DocumentTypeCatalog {
     }
 
     /**
-     * Libellés déjà chargés, même expirés, sans attendre la façade ni un rechargement en cours (réponse d'un outil dont
-     * le budget de temps est consommé) ; chargés comme par {@link #labels} seulement si aucun chargement n'a réussi.
+     * Libellés déjà chargés, même expirés, sans appel à la façade ni attente d'un rechargement en cours (réponse d'un
+     * outil dont le budget de temps est consommé) ; à froid, seuls les codes sont connus.
      */
-    public Labels cachedLabels(RequestCredentials credentials) {
-        if (loaded) {
-            return new Labels(labelsByCode, credentials.language(), true);
-        }
-        return labels(credentials);
+    public Labels cachedLabels(String language) {
+        return new Labels(labelsByCode, language, loaded);
     }
 
     private void refreshIfExpired(RequestCredentials credentials) {

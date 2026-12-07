@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -63,7 +64,7 @@ class DocumentReaderTest {
 
     private void document(byte[] pdf) {
         when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, (long) pdf.length, false));
-        when(facade.pdfContent(ID, CREDENTIALS)).thenReturn(pdf);
+        when(facade.pdfContent(eq(ID), anyLong(), eq(CREDENTIALS))).thenReturn(pdf);
     }
 
     private static List<Integer> numbers(DocumentExcerpt excerpt) {
@@ -94,7 +95,7 @@ class DocumentReaderTest {
 
         assertThat(numbers(reader.read(ID, 2, CREDENTIALS))).containsExactly(2);
         verify(facade, times(1)).document(ID, CREDENTIALS);
-        verify(facade, times(1)).pdfContent(ID, CREDENTIALS);
+        verify(facade, times(1)).pdfContent(eq(ID), anyLong(), eq(CREDENTIALS));
     }
 
     @Test
@@ -124,7 +125,7 @@ class DocumentReaderTest {
                 .isInstanceOf(DocumentReadException.class)
                 .hasMessageContaining("trop volumineux")
                 .hasMessageContaining("80 Mo, maximum 50 Mo");
-        verify(facade, never()).pdfContent(anyString(), any());
+        verify(facade, never()).pdfContent(anyString(), anyLong(), any());
     }
 
     @Test
@@ -133,17 +134,17 @@ class DocumentReaderTest {
                 DataSize.ofBytes(10), DataSize.ofBytes(10), Duration.ofSeconds(1), Duration.ofSeconds(2), 8, 20,
                 Duration.ofMinutes(15), 20, DataSize.ofMegabytes(200));
         when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, null, false));
-        when(facade.pdfContent(ID, CREDENTIALS)).thenReturn(new byte[11]);
+        when(facade.pdfContent(eq(ID), anyLong(), eq(CREDENTIALS))).thenReturn(new byte[11]);
 
         assertThatThrownBy(() -> reader(small).read(ID, 1, CREDENTIALS))
                 .isInstanceOf(DocumentReadException.class)
-                .hasMessageContaining("1 Mo, maximum 1 Mo");
+                .hasMessageContaining("plus de 1 Mo");
     }
 
     @Test
     void read_emptyOrInvalidContent_isUnreadable_andNotKeptInCache() {
         when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, null, false));
-        when(facade.pdfContent(ID, CREDENTIALS)).thenReturn(new byte[0], "pas un PDF".getBytes());
+        when(facade.pdfContent(eq(ID), anyLong(), eq(CREDENTIALS))).thenReturn(new byte[0], "pas un PDF".getBytes());
         DocumentReader reader = reader();
 
         assertThatThrownBy(() -> reader.read(ID, 1, CREDENTIALS)).hasMessageContaining("vide");
@@ -158,12 +159,12 @@ class DocumentReaderTest {
         when(facade.downloadTask("task-1", CREDENTIALS)).thenReturn(
                 new GaimeDownloadTask("task-1", "RUNNING", null),
                 new GaimeDownloadTask("task-1", GaimeDownloadTask.COMPLETED, null));
-        when(facade.downloadedContent("task-1", CREDENTIALS)).thenReturn(TestPdfs.pdf("Contenu"));
+        when(facade.downloadedContent(eq("task-1"), anyLong(), eq(CREDENTIALS))).thenReturn(TestPdfs.pdf("Contenu"));
 
         DocumentExcerpt excerpt = reader().read(ID, 1, CREDENTIALS);
 
         assertThat(excerpt.pages()).extracting(DocumentExcerpt.Page::text).containsExactly("Contenu");
-        verify(facade, never()).pdfContent(anyString(), any());
+        verify(facade, never()).pdfContent(anyString(), anyLong(), any());
     }
 
     @Test
@@ -183,7 +184,7 @@ class DocumentReaderTest {
 
         when(facade.downloadTask("task-1", CREDENTIALS))
                 .thenReturn(new GaimeDownloadTask("task-1", GaimeDownloadTask.COMPLETED, null));
-        when(facade.downloadedContent("task-1", CREDENTIALS)).thenReturn(TestPdfs.pdf("Un", "Deux"));
+        when(facade.downloadedContent(eq("task-1"), anyLong(), eq(CREDENTIALS))).thenReturn(TestPdfs.pdf("Un", "Deux"));
 
         assertThat(numbers(reader.read(ID, 2, CREDENTIALS))).containsExactly(2);
         verify(facade, times(1)).requestPdfDownload(ID, CREDENTIALS);
@@ -270,7 +271,7 @@ class DocumentReaderTest {
     @Test
     void read_scannedPages_areReadByOcr() {
         when(facade.document("a/b c", CREDENTIALS)).thenReturn(details("a/b c", null, false));
-        when(facade.pdfContent("a/b c", CREDENTIALS)).thenReturn(TestPdfs.pdf("Texte natif", TestPdfs.SCANNED,
+        when(facade.pdfContent(eq("a/b c"), anyLong(), eq(CREDENTIALS))).thenReturn(TestPdfs.pdf("Texte natif", TestPdfs.SCANNED,
                 TestPdfs.SCANNED));
         when(ocr.available()).thenReturn(true);
         when(ocr.submit(any(), eq("a_b_c.pdf"), eq(List.of(2, 3)), eq(CREDENTIALS))).thenReturn("job-1");

@@ -33,9 +33,11 @@ public interface GaimeFacade {
     /**
      * Contenu d'un document converti en PDF, téléchargé directement (documents de taille raisonnable).
      *
+     * @param maxBytes lecture interrompue au-delà : au plus {@code maxBytes + 1} octets sont renvoyés (contenu tronqué,
+     *                 à refuser par l'appelant)
      * @throws GaimeException comme {@link #document}
      */
-    byte[] pdfContent(String externalId, RequestCredentials credentials);
+    byte[] pdfContent(String externalId, long maxBytes, RequestCredentials credentials);
 
     /**
      * Demande la préparation asynchrone du PDF d'un document volumineux.
@@ -55,7 +57,8 @@ public interface GaimeFacade {
     /**
      * PDF préparé par une tâche terminée ({@link GaimeDownloadTask#completed()}).
      *
+     * @param maxBytes comme pour {@link #pdfContent}
      * @throws GaimeException comme {@link #downloadTask}
      */
-    byte[] downloadedContent(String taskId, RequestCredentials credentials);
+    byte[] downloadedContent(String taskId, long maxBytes, RequestCredentials credentials);
 }

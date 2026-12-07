@@ -44,7 +44,7 @@ class GaimeConfigTest {
         var credentials = new RequestCredentials(null, "fr", "c");
 
         GaimeDocumentDetails details = stub.document("stub-0001", credentials);
-        byte[] pdf = stub.pdfContent("stub-0001", credentials);
+        byte[] pdf = stub.pdfContent("stub-0001", Long.MAX_VALUE, credentials);
         assertThat(details.nbPages()).isEqualTo(4);
         assertThat(details.contentLength()).isEqualTo(pdf.length);
         assertThat(new String(pdf, 0, 5, StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
@@ -54,7 +54,7 @@ class GaimeConfigTest {
         GaimeDownloadTask task = stub.downloadTask(taskId, credentials);
         assertThat(task.taskId()).isEqualTo(taskId);
         assertThat(task.completed()).isTrue();
-        assertThat(new String(stub.downloadedContent(taskId, credentials), 0, 5, StandardCharsets.US_ASCII))
+        assertThat(new String(stub.downloadedContent(taskId, Long.MAX_VALUE, credentials), 0, 5, StandardCharsets.US_ASCII))
                 .isEqualTo("%PDF-");
     }
 
@@ -67,6 +67,6 @@ class GaimeConfigTest {
                 .isInstanceOfSatisfying(GaimeException.class,
                         e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND));
         assertThatThrownBy(() -> stub.downloadTask("autre", credentials)).isInstanceOf(GaimeException.class);
-        assertThatThrownBy(() -> stub.downloadedContent(null, credentials)).isInstanceOf(GaimeException.class);
+        assertThatThrownBy(() -> stub.downloadedContent(null, Long.MAX_VALUE, credentials)).isInstanceOf(GaimeException.class);
     }
 }

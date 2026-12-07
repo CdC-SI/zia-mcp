@@ -81,7 +81,7 @@ public class StubGaimeFacade implements GaimeFacade {
     }
 
     @Override
-    public byte[] pdfContent(String externalId, RequestCredentials credentials) {
+    public byte[] pdfContent(String externalId, long maxBytes, RequestCredentials credentials) {
         return pdf(find(externalId));
     }
 
@@ -97,7 +97,7 @@ public class StubGaimeFacade implements GaimeFacade {
     }
 
     @Override
-    public byte[] downloadedContent(String taskId, RequestCredentials credentials) {
+    public byte[] downloadedContent(String taskId, long maxBytes, RequestCredentials credentials) {
         return pdf(task(taskId));
     }
 

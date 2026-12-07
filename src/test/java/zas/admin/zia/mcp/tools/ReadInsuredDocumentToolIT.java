@@ -11,12 +11,15 @@ import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import zas.admin.zia.mcp.documents.TestPdfs;
+import zas.admin.zia.mcp.gaime.DocumentTypeCatalog;
 import zas.admin.zia.mcp.support.TestBlueTokens;
+import zas.admin.zia.mcp.transport.RequestCredentials;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -46,6 +49,9 @@ class ReadInsuredDocumentToolIT {
 
     @LocalServerPort
     int port;
+
+    @Autowired
+    DocumentTypeCatalog typeCatalog;
 
     private String bearer;
 
@@ -100,6 +106,9 @@ class ReadInsuredDocumentToolIT {
 
     @Test
     void readsTheDocumentPages_withTheUserToken() {
+        // Libellés chargés par list_insured_documents, appelé avant la lecture.
+        typeCatalog.labels(new RequestCredentials(bearer, "fr", null));
+        FACADE_REQUESTS.clear();
         try (McpSyncClient client = client()) {
             CallToolResult result = client.callTool(new McpSchema.CallToolRequest(ReadInsuredDocumentTool.NAME,
                     Map.of("externalId", "d-2")));

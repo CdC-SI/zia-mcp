@@ -128,13 +128,13 @@ public class DocumentReader {
     /** Charge le PDF ; {@code false} si la préparation par la façade n'est pas terminée dans le budget de temps. */
     private boolean prepare(OpenDocument document, RequestCredentials credentials, Instant deadline) {
         if (document.downloadTaskId == null) {
-            load(document, facade.pdfContent(document.details.externalId(), credentials));
+            load(document, facade.pdfContent(document.details.externalId(), maxBytes(), credentials));
             return true;
         }
         while (true) {
             GaimeDownloadTask task = facade.downloadTask(document.downloadTaskId, credentials);
             if (task.completed()) {
-                load(document, facade.downloadedContent(document.downloadTaskId, credentials));
+                load(document, facade.downloadedContent(document.downloadTaskId, maxBytes(), credentials));
                 document.downloadTaskId = null;
                 return true;
             }
@@ -150,8 +150,10 @@ public class DocumentReader {
     }
 
     private void load(OpenDocument document, byte[] pdf) {
-        if (pdf.length > properties.maxSize().toBytes()) {
-            throw tooLarge(pdf.length);
+        if (pdf.length > maxBytes()) {
+            // Lecture interrompue par la façade : la taille réelle n'est pas connue.
+            throw new DocumentReadException("Le document est trop volumineux pour être lu par ZIA (plus de "
+                    + megabytes(maxBytes()) + " Mo).", null);
         }
         if (pdf.length == 0) {
             throw new DocumentReadException("Le document est vide dans la GED.", null);
@@ -165,6 +167,10 @@ public class DocumentReader {
         }
         document.pdf = pdf;
         document.releasePdfIfDone();
+    }
+
+    private long maxBytes() {
+        return properties.maxSize().toBytes();
     }
 
     private DocumentReadException tooLarge(long size) {
