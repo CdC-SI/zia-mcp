@@ -47,6 +47,35 @@ Documents supprimés exclus, tri du plus récent au plus ancien, libellés des t
 Façade simulée (`ZIA_GAIME_STUB=true`) : dossier fictif de 8 documents (dont un supprimé) pour tout NAVS valide,
 dossier vide pour `756.0000.0000.02`.
 
+### `read_insured_document`
+
+Contenu d'un document du dossier GED, par pages, avec les droits de l'utilisateur. Lecture seule.
+
+| Argument | Requis | Description |
+|---|---|---|
+| `externalId` | oui | `external_id` renvoyé par `list_insured_documents` (200 caractères au plus). |
+| `fromPage` | non | Première page à lire (défaut 1) : `next_from_page` d'un appel précédent pour la suite. |
+
+Métadonnées par `GET /api/documents/{externalId}` (document supprimé refusé), PDF par
+`GET /api/documents?externalId=&pdf=true`, ou par préparation asynchrone de la façade
+(`POST /api/documents/download-requests`, suivi puis `…/{taskId}/content`) au-delà de 10 Mo ; 50 Mo au plus. Texte
+des pages par PDFBox ; une page avec image et presque sans texte est numérisée et lue par l'OCR de zia-translation
+(profil `internal`, `ZIA_OCR_ENABLED`), avec le jeton de l'utilisateur. Chaque appel renvoie des pages entières dans
+un budget de caractères (une première page plus longue est tronquée) et de temps : le document ouvert (texte, OCR en
+cours) reste en cache, par utilisateur, pour les appels suivants. Sorties :
+
+- succès : bloc `<insured_document external_id type type_code date description total_pages pages ocr_pages
+  next_from_page>` avec un `<page number="…">` par page (`ocr="true"`, `truncated="true"`, ou
+  `unreadable="true"` avec la raison : OCR non disponible ou en échec), texte échappé (`&`, `<`, `>`) ; une
+  `<reading_note>` indique comment lire la suite (`fromPage`), qu'un document volumineux est en préparation ou qu'un
+  OCR est en cours (rappeler l'outil), ou que des pages sont illisibles ;
+- arguments invalides, `fromPage` au-delà de la dernière page : `<error>…</error>` ;
+- document inconnu ou supprimé, droits insuffisants, document trop volumineux, vide ou illisible, façade injoignable :
+  résultat MCP `isError` avec un message lisible.
+
+Façade simulée : PDF générés (texte ASCII fictif), la page 2 de `stub-0004` est une image (page numérisée) ;
+`stub-0007` est supprimé.
+
 ### `get_person_info` (bouchon)
 
 Identité d'un assuré à partir de son NAVS. **Bouchon à données fictives** (`FakePersonRegistry`) : aucun registre
@@ -77,6 +106,14 @@ Hors de la liste blanche par défaut du backend. Pour l'essayer : ajouter `get_p
 | `GAIME_FACADE_BASE_URL` | `http://localhost:8084/gaime-facade` | URL de la façade Gaime, context path compris (dev : `https://gaime-d.zas.admin.ch/gaime-facade`). |
 | `GAIME_FACADE_READ_TIMEOUT` | `30s` | Délai de réponse de la façade. |
 | `ZIA_GAIME_STUB` | `false` | Façade simulée (dev local, e2e). Jamais en production. |
+| `ZIA_DOCUMENTS_MAX_CHARS` | `24000` | Caractères de texte renvoyés au plus par appel de `read_insured_document`. |
+| `ZIA_DOCUMENTS_TIME_BUDGET` | `30s` | Durée maximale d'un appel (sous le timeout MCP du backend, 40 s). |
+| `ZIA_DOCUMENTS_MAX_SIZE` | `50MB` | Taille maximale d'un document lu. |
+| `ZIA_OCR_ENABLED` | `false` | OCR des pages numérisées par zia-translation (profil `internal`, `jweb-translation-starter`). |
+| `TRANSLATION_URL` | — | URL de l'API de zia-translation (`…/api/translation`), requise si `ZIA_OCR_ENABLED`. |
+
+Autres réglages de lecture (`zia.documents.*` : intervalles de suivi, taille des lots d'OCR, cache, texte
+extrait au plus d'un document) : voir `DocumentReadingProperties`.
 
 ## Développement
 

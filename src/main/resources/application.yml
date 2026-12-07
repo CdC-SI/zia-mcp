@@ -28,6 +28,19 @@ zia:
     types-cache-ttl: 6h
     # Façade simulée (dossier fictif) pour le dev local et les e2e ; jamais en production.
     stub: ${ZIA_GAIME_STUB:false}
+  documents:
+    # Budgets d'un appel de read_insured_document (le temps reste sous zia.mcp.request-timeout du backend, 40 s).
+    max-chars: ${ZIA_DOCUMENTS_MAX_CHARS:24000}
+    time-budget: ${ZIA_DOCUMENTS_TIME_BUDGET:30s}
+    direct-download-max-size: 10MB
+    max-size: ${ZIA_DOCUMENTS_MAX_SIZE:50MB}
+    cache-ttl: 15m
+# Client OCR de zia-translation (jweb-translation-starter, profil Maven internal) pour les pages numérisées ; sans lui,
+# elles ne sont pas lues.
+translation:
+  enabled: ${ZIA_OCR_ENABLED:false}
+  # URL de l'API de traduction (l'URL de l'OCR en est dérivée : /api/translation → /api/v1).
+  url: ${TRANSLATION_URL:}
 zas:
   security:
     blue-token:

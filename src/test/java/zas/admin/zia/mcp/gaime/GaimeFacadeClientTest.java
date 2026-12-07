@@ -157,4 +157,119 @@ class GaimeFacadeClientTest {
                     assertThat(e.getMessage()).contains("inattendue");
                 });
     }
+
+    @Test
+    void document_readsTheDetails() {
+        server.expect(requestTo(BASE_URL + "/api/documents/d%201"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Blue", CREDENTIALS.bearer()))
+                .andRespond(withSuccess("""
+                        {"externalId":"d 1","documentDate":"2024-03-12","nbPages":3,"documentType":"DEC",
+                         "description":"d","businessItem":"RENTES","deleted":false,"filename":"d1.pdf",
+                         "contentLength":12,"mimeType":"application/pdf","other":1}""", MediaType.APPLICATION_JSON));
+
+        assertThat(client.document("d 1", CREDENTIALS)).isEqualTo(new GaimeDocumentDetails("d 1",
+                LocalDate.of(2024, 3, 12), 3, "DEC", "d", "RENTES", false, "d1.pdf", 12L, "application/pdf"));
+    }
+
+    @Test
+    void document_unknown_isNotFound_andEmptyBodyIsUnavailable() {
+        server.expect(requestTo(BASE_URL + "/api/documents/d1")).andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(requestTo(BASE_URL + "/api/documents/d2")).andRespond(withSuccess());
+
+        assertThatThrownBy(() -> client.document("d1", CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class, e -> {
+                    assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND);
+                    assertThat(e.getMessage()).isEqualTo(GaimeFacadeClient.DOCUMENT_NOT_FOUND);
+                });
+        assertThatThrownBy(() -> client.document("d2", CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.UNAVAILABLE));
+    }
+
+    @Test
+    void findDocuments_notFound_staysAFacadeError() {
+        server.expect(requestTo(BASE_URL + "/api/documents?navs=7561234567897"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThatThrownBy(() -> client.findDocuments(NAVS, CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.UNAVAILABLE));
+    }
+
+    @Test
+    void pdfContent_downloadsThePdf_orNothing() {
+        server.expect(requestTo(BASE_URL + "/api/documents?externalId=d1&pdf=true"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Blue", CREDENTIALS.bearer()))
+                .andRespond(withSuccess(new byte[]{1, 2, 3}, MediaType.APPLICATION_PDF));
+        server.expect(requestTo(BASE_URL + "/api/documents?externalId=d1&pdf=true")).andRespond(withSuccess());
+
+        assertThat(client.pdfContent("d1", 10, CREDENTIALS)).containsExactly(1, 2, 3);
+        assertThat(client.pdfContent("d1", 10, CREDENTIALS)).isEmpty();
+    }
+
+    @Test
+    void pdfContent_andRequestPdfDownload_encodeTheExternalId() {
+        server.expect(requestTo(BASE_URL + "/api/documents?externalId=a%2Bb%7Bc%7D%20d&pdf=true"))
+                .andRespond(withSuccess(new byte[]{1}, MediaType.APPLICATION_PDF));
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests?externalId=a%2Bb%7Bc%7D%20d&pdf=true"))
+                .andRespond(withSuccess("{\"taskId\":\"t1\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.pdfContent("a+b{c} d", 10, CREDENTIALS)).containsExactly(1);
+        assertThat(client.requestPdfDownload("a+b{c} d", CREDENTIALS)).isEqualTo("t1");
+    }
+
+    @Test
+    void content_stopsReadingBeyondTheLimit_andMapsErrorStatuses() {
+        server.expect(requestTo(BASE_URL + "/api/documents?externalId=d1&pdf=true"))
+                .andRespond(withSuccess(new byte[]{1, 2, 3, 4, 5}, MediaType.APPLICATION_PDF));
+        server.expect(requestTo(BASE_URL + "/api/documents?externalId=d2&pdf=true"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests/t1/content"))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN));
+
+        assertThat(client.pdfContent("d1", 2, CREDENTIALS)).containsExactly(1, 2, 3);
+        assertThatThrownBy(() -> client.pdfContent("d2", 2, CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND));
+        assertThatThrownBy(() -> client.downloadedContent("t1", 2, CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.FORBIDDEN));
+    }
+
+    @Test
+    void requestPdfDownload_returnsTheTask() {
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests?externalId=d1&pdf=true"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Blue", CREDENTIALS.bearer()))
+                .andRespond(withSuccess("{\"taskId\":\"t1\",\"status\":\"PENDING\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests?externalId=d2&pdf=true"))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.requestPdfDownload("d1", CREDENTIALS)).isEqualTo("t1");
+        assertThatThrownBy(() -> client.requestPdfDownload("d2", CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.UNAVAILABLE));
+    }
+
+    @Test
+    void downloadTask_andContent_followThePreparation() {
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests/t1"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"taskId\":\"t1\",\"status\":\"COMPLETED\",\"progress\":100}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests/t1/content"))
+                .andRespond(withSuccess(new byte[]{4}, MediaType.APPLICATION_PDF));
+        server.expect(requestTo(BASE_URL + "/api/documents/download-requests/t2"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        assertThat(client.downloadTask("t1", CREDENTIALS).completed()).isTrue();
+        assertThat(client.downloadedContent("t1", 10, CREDENTIALS)).containsExactly(4);
+        assertThatThrownBy(() -> client.downloadTask("t2", CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class, e -> {
+                    assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND);
+                    assertThat(e.getMessage()).isEqualTo(GaimeFacadeClient.TASK_NOT_FOUND);
+                });
+    }
 }

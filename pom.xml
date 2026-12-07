@@ -18,6 +18,9 @@
     <properties>
         <java.version>25</java.version>
         <spring-ai.version>2.1.0</spring-ai.version>
+        <pdfbox.version>3.0.7</pdfbox.version>
+        <!-- Profil internal : client OCR de zia-translation (OcrClient). -->
+        <jweb-translation-starter.version>2.5.0-SNAPSHOT</jweb-translation-starter.version>
         <jacoco.version>0.8.15</jacoco.version>
         <!-- Seuils de couverture (cliquet : les relever au niveau atteint, ne jamais les baisser). -->
         <jacoco.minimum.line>0.97</jacoco.minimum.line>
@@ -44,6 +47,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
         </dependency>
 
         <dependency>
@@ -75,6 +83,11 @@
                     <groupId>ch.admin.zas.commons</groupId>
                     <artifactId>zas-common-security-starter</artifactId>
                     <version>4.0.0</version>
+                </dependency>
+                <dependency>
+                    <groupId>ch.admin.zas.jweb</groupId>
+                    <artifactId>jweb-translation-starter</artifactId>
+                    <version>${jweb-translation-starter.version}</version>
                 </dependency>
             </dependencies>
             <build>

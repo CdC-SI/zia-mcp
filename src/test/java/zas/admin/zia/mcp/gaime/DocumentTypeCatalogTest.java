@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -55,6 +56,18 @@ class DocumentTypeCatalogTest {
         clock.advance(Duration.ofHours(2));
         catalog.labels(FR);
         verify(facade, times(2)).documentTypes(FR);
+    }
+
+    @Test
+    void cachedLabels_neverCallTheFacade_andIgnoreTheTtl() {
+        when(facade.documentTypes(FR)).thenReturn(List.of(new GaimeDocumentType("DEC", Map.of("fr", "Décision"))));
+
+        assertThat(catalog.cachedLabels("fr").available()).as("à froid : codes seulement").isFalse();
+        assertThat(catalog.cachedLabels("fr").of("DEC")).isEqualTo("DEC");
+        catalog.labels(FR);
+        clock.advance(Duration.ofHours(7));
+        assertThat(catalog.cachedLabels("it").of("DEC")).isEqualTo("Décision");
+        verify(facade, times(1)).documentTypes(any());
     }
 
     @Test
