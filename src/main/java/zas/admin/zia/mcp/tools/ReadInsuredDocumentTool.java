@@ -76,7 +76,7 @@ public class ReadInsuredDocumentTool {
         int fromPage = rawFromPage == null ? 1 : rawFromPage;
         try {
             DocumentExcerpt excerpt = reader.read(externalId, fromPage, credentials);
-            return text(render(excerpt, typeCatalog.labels(credentials)));
+            return text(render(excerpt, typeCatalog.cachedLabels(credentials)));
         } catch (IllegalArgumentException e) {
             return text("<error>" + e.getMessage() + "</error>");
         } catch (GaimeException | DocumentReadException e) {

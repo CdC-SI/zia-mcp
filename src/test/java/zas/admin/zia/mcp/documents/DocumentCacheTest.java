@@ -35,7 +35,7 @@ class DocumentCacheTest {
     void get_returnsTheDocumentUntilItExpires() {
         DocumentCache cache = new DocumentCache(5, 1000, Duration.ofMinutes(15), clock);
         OpenDocument document = document(0);
-        cache.put("a", document);
+        cache.putIfAbsent("a", document);
 
         clock.advance(Duration.ofMinutes(14));
         assertThat(cache.get("a")).isSameAs(document);
@@ -49,10 +49,10 @@ class DocumentCacheTest {
     @Test
     void put_evictsTheLeastRecentlyUsed_beyondMaxEntries() {
         DocumentCache cache = new DocumentCache(2, 1000, Duration.ofMinutes(15), clock);
-        cache.put("a", document(0));
-        cache.put("b", document(0));
+        cache.putIfAbsent("a", document(0));
+        cache.putIfAbsent("b", document(0));
         cache.get("a");
-        cache.put("c", document(0));
+        cache.putIfAbsent("c", document(0));
 
         assertThat(cache.get("b")).isNull();
         assertThat(cache.get("a")).isNotNull();
@@ -64,8 +64,8 @@ class DocumentCacheTest {
         DocumentCache cache = new DocumentCache(5, 100, Duration.ofMinutes(15), clock);
         OpenDocument first = document(60);
         OpenDocument second = document(0);
-        cache.put("a", first);
-        cache.put("b", second);
+        cache.putIfAbsent("a", first);
+        cache.putIfAbsent("b", second);
         second.pdf = new byte[60];
 
         cache.evict();
@@ -80,15 +80,27 @@ class DocumentCacheTest {
     @Test
     void evict_dropsExpiredEntries_andRemoveForgetsADocument() {
         DocumentCache cache = new DocumentCache(5, 1000, Duration.ofMinutes(15), clock);
-        cache.put("a", document(0));
+        cache.putIfAbsent("a", document(0));
         clock.advance(Duration.ofMinutes(10));
-        cache.put("b", document(0));
+        OpenDocument b = cache.putIfAbsent("b", document(0));
         clock.advance(Duration.ofMinutes(5));
 
         cache.evict();
         assertThat(cache.size()).isEqualTo(1);
 
-        cache.remove("b");
+        cache.remove("b", document(0));
+        assertThat(cache.size()).as("autre instance : document gardé").isEqualTo(1);
+        cache.remove("b", b);
         assertThat(cache.size()).isZero();
+    }
+
+    @Test
+    void putIfAbsent_keepsTheDocumentAlreadyCached() {
+        DocumentCache cache = new DocumentCache(5, 1000, Duration.ofMinutes(15), clock);
+        OpenDocument first = document(0);
+
+        assertThat(cache.putIfAbsent("a", first)).isSameAs(first);
+        assertThat(cache.putIfAbsent("a", document(0))).isSameAs(first);
+        assertThat(cache.get("a")).isSameAs(first);
     }
 }

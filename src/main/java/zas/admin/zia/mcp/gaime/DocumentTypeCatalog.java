@@ -28,8 +28,8 @@ public class DocumentTypeCatalog {
     private final Duration ttl;
     private final Clock clock;
 
-    private Map<String, Map<String, String>> labelsByCode = Map.of();
-    private boolean loaded;
+    private volatile Map<String, Map<String, String>> labelsByCode = Map.of();
+    private volatile boolean loaded;
     private Instant expiresAt = Instant.MIN;
 
     public DocumentTypeCatalog(GaimeFacade facade, Duration ttl, Clock clock) {
@@ -42,6 +42,17 @@ public class DocumentTypeCatalog {
     public synchronized Labels labels(RequestCredentials credentials) {
         refreshIfExpired(credentials);
         return new Labels(labelsByCode, credentials.language(), loaded);
+    }
+
+    /**
+     * Libellés déjà chargés, même expirés, sans attendre la façade ni un rechargement en cours (réponse d'un outil dont
+     * le budget de temps est consommé) ; chargés comme par {@link #labels} seulement si aucun chargement n'a réussi.
+     */
+    public Labels cachedLabels(RequestCredentials credentials) {
+        if (loaded) {
+            return new Labels(labelsByCode, credentials.language(), true);
+        }
+        return labels(credentials);
     }
 
     private void refreshIfExpired(RequestCredentials credentials) {

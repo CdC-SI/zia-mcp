@@ -32,6 +32,8 @@ public class DocumentReader {
     private static final Logger LOG = LoggerFactory.getLogger(DocumentReader.class);
     private static final long MEGABYTE = 1024 * 1024;
     private static final Pattern UNSAFE_FILENAME_CHARS = Pattern.compile("[^A-Za-z0-9._-]");
+    /** Coût d'une page dans le budget de caractères en plus de son texte (balise, raison d'une page illisible). */
+    static final int PAGE_OVERHEAD_CHARS = 100;
 
     /** Attente entre deux suivis (remplaçable dans les tests). */
     @FunctionalInterface
@@ -76,8 +78,8 @@ public class DocumentReader {
         String key = DocumentCache.key(credentials, externalId);
         OpenDocument document = cache.get(key);
         if (document == null) {
-            document = open(externalId, credentials);
-            cache.put(key, document);
+            // Ouvert hors verrou (appel à la façade) ; en cas de course, le document déjà en cache est gardé.
+            document = cache.putIfAbsent(key, open(externalId, credentials));
         }
         synchronized (document) {
             if (!document.loaded()) {
@@ -87,7 +89,7 @@ public class DocumentReader {
                                 DocumentExcerpt.Pending.DOCUMENT_PREPARING);
                     }
                 } catch (RuntimeException e) {
-                    cache.remove(key);
+                    cache.remove(key, document);
                     throw e;
                 }
                 cache.evict();
@@ -197,7 +199,7 @@ public class DocumentReader {
                 batch.add(number);
             } else {
                 String text = document.text(number);
-                chars += text == null ? 0 : text.length();
+                chars += (text == null ? 0 : text.length()) + PAGE_OVERHEAD_CHARS;
             }
         }
         if (batch.isEmpty()) {
@@ -280,14 +282,14 @@ public class DocumentReader {
             }
             String text = document.text(number);
             int length = text == null ? 0 : text.length();
-            if (!pages.isEmpty() && chars + length > maxChars) {
+            if (!pages.isEmpty() && chars + length + PAGE_OVERHEAD_CHARS > maxChars) {
                 return new DocumentExcerpt(document.details, document.pages.pageCount(), fromPage, pages, number,
                         DocumentExcerpt.Pending.NONE);
             }
             boolean truncated = length > maxChars;
             pages.add(new DocumentExcerpt.Page(number, truncated ? text.substring(0, maxChars) : text,
                     document.ocrTexts.containsKey(number), truncated, document.unreadable.get(number)));
-            chars += Math.min(length, maxChars);
+            chars += Math.min(length, maxChars) + PAGE_OVERHEAD_CHARS;
         }
         return new DocumentExcerpt(document.details, document.pages.pageCount(), fromPage, pages, null,
                 DocumentExcerpt.Pending.NONE);

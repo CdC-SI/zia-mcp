@@ -58,13 +58,28 @@ final class DocumentCache {
         return entry.document();
     }
 
-    synchronized void put(String key, OpenDocument document) {
+    /**
+     * Ajoute le document s'il n'y en a pas déjà un (non expiré) pour cette clé : deux appels parallèles partagent ainsi le
+     * même document ouvert, sa préparation et son OCR.
+     *
+     * @return le document du cache, celui ajouté ou celui déjà présent
+     */
+    synchronized OpenDocument putIfAbsent(String key, OpenDocument document) {
+        OpenDocument present = get(key);
+        if (present != null) {
+            return present;
+        }
         entries.put(key, new Entry(document, clock.instant().plus(ttl)));
         evict();
+        return document;
     }
 
-    synchronized void remove(String key) {
-        entries.remove(key);
+    /** Retire le document s'il est toujours celui de la clé (un autre appel a pu le remplacer). */
+    synchronized void remove(String key, OpenDocument document) {
+        Entry entry = entries.get(key);
+        if (entry != null && entry.document() == document) {
+            entries.remove(key);
+        }
     }
 
     /** Applique les bornes (après l'ouverture d'un document ou l'ajout d'un PDF). */

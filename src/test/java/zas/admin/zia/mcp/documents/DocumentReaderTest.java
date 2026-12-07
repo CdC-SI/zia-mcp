@@ -219,7 +219,7 @@ class DocumentReaderTest {
 
     @Test
     void read_stopsAtTheCharacterBudget_withWholePages() {
-        document(TestPdfs.pdf("A".repeat(600), "B".repeat(600), "C".repeat(300)));
+        document(TestPdfs.pdf("A".repeat(600), "B".repeat(600), "C".repeat(200)));
         DocumentReader reader = reader(properties(1000, 8));
 
         DocumentExcerpt first = reader.read(ID, 1, CREDENTIALS);
@@ -230,6 +230,16 @@ class DocumentReaderTest {
         DocumentExcerpt second = reader.read(ID, 2, CREDENTIALS);
         assertThat(numbers(second)).containsExactly(2, 3);
         assertThat(second.nextFromPage()).isNull();
+    }
+
+    @Test
+    void read_countsAnOverheadPerPage_evenForEmptyPages() {
+        document(TestPdfs.pdf(TestPdfs.BLANK, TestPdfs.BLANK, TestPdfs.BLANK, TestPdfs.BLANK, TestPdfs.BLANK));
+
+        DocumentExcerpt excerpt = reader(properties(3 * DocumentReader.PAGE_OVERHEAD_CHARS, 8)).read(ID, 1, CREDENTIALS);
+
+        assertThat(numbers(excerpt)).containsExactly(1, 2, 3);
+        assertThat(excerpt.nextFromPage()).isEqualTo(4);
     }
 
     @Test

@@ -58,6 +58,17 @@ class DocumentTypeCatalogTest {
     }
 
     @Test
+    void cachedLabels_loadOnlyOnce_andThenIgnoreTheTtl() {
+        when(facade.documentTypes(FR)).thenReturn(List.of(new GaimeDocumentType("DEC", Map.of("fr", "Décision"))));
+
+        assertThat(catalog.cachedLabels(FR).of("DEC")).isEqualTo("Décision");
+        clock.advance(Duration.ofHours(7));
+        assertThat(catalog.cachedLabels(IT).of("DEC")).isEqualTo("Décision");
+        verify(facade, times(1)).documentTypes(FR);
+        verify(facade, times(0)).documentTypes(IT);
+    }
+
+    @Test
     void failure_keepsTheKnownLabels_andRetriesAfterAMinute() {
         when(facade.documentTypes(FR))
                 .thenReturn(List.of(new GaimeDocumentType("DEC", Map.of("fr", "Décision"))))
