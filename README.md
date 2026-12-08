@@ -109,7 +109,7 @@ Hors de la liste blanche par défaut du backend. Pour l'essayer : ajouter `get_p
 | `ZIA_DOCUMENTS_MAX_CHARS` | `24000` | Caractères de texte renvoyés au plus par appel de `read_insured_document`. |
 | `ZIA_DOCUMENTS_TIME_BUDGET` | `30s` | Durée maximale d'un appel (sous le timeout MCP du backend, 40 s). |
 | `ZIA_DOCUMENTS_MAX_SIZE` | `50MB` | Taille maximale d'un document lu. |
-| `ZIA_OCR_ENABLED` | `false` | OCR des pages numérisées par zia-translation (profil `internal`, `jweb-translation-starter`). |
+| `ZIA_OCR_ENABLED` | `false` | OCR des pages numérisées par zia-translation (profil `internal`, `jweb-zia-starter`). |
 | `TRANSLATION_URL` | — | URL de l'API de zia-translation (`…/api/translation`), requise si `ZIA_OCR_ENABLED`. |
 
 Autres réglages de lecture (`zia.documents.*` : intervalles de suivi, taille des lots d'OCR, cache, texte

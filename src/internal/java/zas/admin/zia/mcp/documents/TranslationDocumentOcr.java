@@ -1,9 +1,9 @@
 package zas.admin.zia.mcp.documents;
 
-import ch.admin.zas.jweb.translation.client.OcrClient;
-import ch.admin.zas.jweb.translation.model.ocr.OcrJob;
-import ch.admin.zas.jweb.translation.model.ocr.OcrPage;
-import ch.admin.zas.jweb.translation.model.ocr.OcrRequest;
+import ch.admin.zas.jweb.zia.client.OcrClient;
+import ch.admin.zas.jweb.zia.model.ocr.OcrJob;
+import ch.admin.zas.jweb.zia.model.ocr.OcrPage;
+import ch.admin.zas.jweb.zia.model.ocr.OcrRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import zas.admin.zia.mcp.transport.RequestCredentials;
 
@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * OCR par le service de zia-translation ({@link OcrClient} de {@code jweb-translation-starter}), avec le jeton Blue de
- * l'utilisateur. Disponible si le client est configuré ({@code translation.enabled}, {@code translation.url}).
+ * OCR par le service de zia-translation ({@link OcrClient} de {@code jweb-zia-starter}), avec le jeton Blue de
+ * l'utilisateur. Disponible si le client est configuré ({@code jweb.zia.enabled}, {@code jweb.zia.translation.url}).
  */
 public class TranslationDocumentOcr implements DocumentOcr {
 

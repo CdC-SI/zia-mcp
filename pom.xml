@@ -20,7 +20,7 @@
         <spring-ai.version>2.1.0</spring-ai.version>
         <pdfbox.version>3.0.7</pdfbox.version>
         <!-- Profil internal : client OCR de zia-translation (OcrClient). -->
-        <jweb-translation-starter.version>2.5.0-SNAPSHOT</jweb-translation-starter.version>
+        <jweb-zia-starter.version>2.5.0-SNAPSHOT</jweb-zia-starter.version>
         <jacoco.version>0.8.15</jacoco.version>
         <!-- Seuils de couverture (cliquet : les relever au niveau atteint, ne jamais les baisser). -->
         <jacoco.minimum.line>0.97</jacoco.minimum.line>
@@ -86,8 +86,8 @@
                 </dependency>
                 <dependency>
                     <groupId>ch.admin.zas.jweb</groupId>
-                    <artifactId>jweb-translation-starter</artifactId>
-                    <version>${jweb-translation-starter.version}</version>
+                    <artifactId>jweb-zia-starter</artifactId>
+                    <version>${jweb-zia-starter.version}</version>
                 </dependency>
             </dependencies>
             <build>
