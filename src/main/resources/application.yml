@@ -35,17 +35,12 @@ zia:
     direct-download-max-size: 10MB
     max-size: ${ZIA_DOCUMENTS_MAX_SIZE:50MB}
     cache-ttl: 15m
-# Client OCR de zia-translation (jweb-zia-starter, profil Maven internal) pour les pages numérisées ; sans lui,
-# elles ne sont pas lues.
+# Client OCR de zia-translation (jweb-zia-starter, profil Maven internal) pour les pages numérisées, créé si l'URL
+# racine du service est renseignée ; sans lui, elles ne sont pas lues.
 jweb:
   zia:
-    enabled: ${ZIA_OCR_ENABLED:false}
-    translation:
-      # Seul l'OcrClient est utilisé ; l'URL de traduction sert à dériver celle de l'OCR (/api/translation → /api/v1).
-      enabled: false
-      url: ${TRANSLATION_URL:}
-    extraction:
-      enabled: false
+    ocr:
+      url: ${ZIA_OCR_URL:}
 zas:
   security:
     blue-token:
