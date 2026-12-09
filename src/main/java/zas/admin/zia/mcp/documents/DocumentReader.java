@@ -58,6 +58,8 @@ public class DocumentReader {
     /** Tâche de préparation de la façade pour un PDF à afficher ; verrou des appels pour le même document. */
     private static final class PdfPreparation {
         private String taskId;
+        /** Appels en cours sur cette préparation (sous le verrou de la map). */
+        private int users;
     }
 
     public DocumentReader(GaimeFacade facade, DocumentOcr ocr, DocumentReadingProperties properties) {
@@ -77,7 +79,8 @@ public class DocumentReader {
         this.pdfPreparations = new LinkedHashMap<>() {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, PdfPreparation> eldest) {
-                return size() > maxPending;
+                // Une préparation en cours d'appel reste (dépassement borné par le nombre d'appels simultanés).
+                return size() > maxPending && eldest.getValue().users == 0;
             }
         };
     }
@@ -163,7 +166,19 @@ public class DocumentReader {
         PdfPreparation preparation;
         synchronized (pdfPreparations) {
             preparation = pdfPreparations.computeIfAbsent(key, k -> new PdfPreparation());
+            preparation.users++;
         }
+        try {
+            return pdf(externalId, credentials, key, preparation, deadline);
+        } finally {
+            synchronized (pdfPreparations) {
+                preparation.users--;
+            }
+        }
+    }
+
+    private Optional<byte[]> pdf(String externalId, RequestCredentials credentials, String key,
+                                 PdfPreparation preparation, Instant deadline) {
         synchronized (preparation) {
             try {
                 byte[] pdf = preparation.taskId == null ? null : resume(preparation, credentials, deadline);

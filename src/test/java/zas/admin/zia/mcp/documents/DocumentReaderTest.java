@@ -325,6 +325,38 @@ class DocumentReaderTest {
     }
 
     @Test
+    void pdf_inFlightPreparation_isNotEvicted() throws Exception {
+        when(facade.document(anyString(), eq(CREDENTIALS)))
+                .thenAnswer(invocation -> details(invocation.getArgument(0), 20 * MB, false));
+        when(facade.requestPdfDownload(ID, CREDENTIALS)).thenReturn("task-1");
+        when(facade.requestPdfDownload("doc-2", CREDENTIALS)).thenReturn("task-2");
+        CountDownLatch release = new CountDownLatch(1);
+        when(facade.downloadTask("task-1", CREDENTIALS)).thenAnswer(invocation -> {
+            release.await(5, TimeUnit.SECONDS);
+            return new GaimeDownloadTask("task-1", GaimeDownloadTask.COMPLETED, null);
+        });
+        when(facade.downloadTask("task-2", CREDENTIALS)).thenReturn(new GaimeDownloadTask("task-2", "RUNNING", null));
+        when(facade.downloadedContent(eq("task-1"), anyLong(), eq(CREDENTIALS))).thenReturn(new byte[]{1});
+        DocumentReadingProperties oneEntry = new DocumentReadingProperties(24000, Duration.ofSeconds(30),
+                DataSize.ofMegabytes(10), DataSize.ofMegabytes(50), Duration.ofSeconds(1), Duration.ofSeconds(2), 8,
+                20, Duration.ofMinutes(15), 1, DataSize.ofMegabytes(200), 2_000_000);
+        DocumentReader reader = reader(oneEntry);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Optional<byte[]>> first = executor.submit(() -> reader.pdf(ID, CREDENTIALS));
+            verify(facade, timeout(5000)).downloadTask("task-1", CREDENTIALS);
+            assertThat(reader.pdf("doc-2", CREDENTIALS)).isEmpty();
+            Future<Optional<byte[]>> second = executor.submit(() -> reader.pdf(ID, CREDENTIALS));
+            Thread.sleep(100);
+            release.countDown();
+
+            assertThat(first.get(5, TimeUnit.SECONDS)).isPresent();
+            assertThat(second.get(5, TimeUnit.SECONDS)).isPresent();
+        }
+        verify(facade, times(1)).requestPdfDownload(ID, CREDENTIALS);
+    }
+
+    @Test
     void pdf_pendingPreparations_areBounded() {
         when(facade.document(anyString(), eq(CREDENTIALS)))
                 .thenAnswer(invocation -> details(invocation.getArgument(0), 20 * MB, false));
