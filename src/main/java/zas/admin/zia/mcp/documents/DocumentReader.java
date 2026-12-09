@@ -52,8 +52,13 @@ public class DocumentReader {
     private final Clock clock;
     private final Sleeper sleeper;
     private final DocumentCache cache;
-    /** Préparations de PDF en cours pour l'affichage, par utilisateur et document (les plus anciennes oubliées). */
-    private final Map<String, String> pendingDownloads;
+    /** Préparations de PDF pour l'affichage, par utilisateur et document (les plus anciennes oubliées). */
+    private final Map<String, PdfPreparation> pdfPreparations;
+
+    /** Tâche de préparation de la façade pour un PDF à afficher ; verrou des appels pour le même document. */
+    private static final class PdfPreparation {
+        private String taskId;
+    }
 
     public DocumentReader(GaimeFacade facade, DocumentOcr ocr, DocumentReadingProperties properties) {
         this(facade, ocr, properties, Clock.systemUTC(), duration -> Thread.sleep(duration.toMillis()));
@@ -69,9 +74,9 @@ public class DocumentReader {
         this.cache = new DocumentCache(properties.cacheMaxEntries(), properties.cacheMaxSize().toBytes(),
                 properties.cacheTtl(), clock);
         int maxPending = properties.cacheMaxEntries();
-        this.pendingDownloads = new LinkedHashMap<>() {
+        this.pdfPreparations = new LinkedHashMap<>() {
             @Override
-            protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            protected boolean removeEldestEntry(Map.Entry<String, PdfPreparation> eldest) {
                 return size() > maxPending;
             }
         };
@@ -143,7 +148,8 @@ public class DocumentReader {
     /**
      * PDF du document pour l'affichage, sans extraction du texte. Un document volumineux est préparé par la façade :
      * si la préparation n'est pas terminée dans le budget de temps, le résultat est vide et la préparation en cours est
-     * reprise à l'appel suivant.
+     * reprise à l'appel suivant (recréée si la façade l'a expirée). Les appels simultanés pour le même utilisateur et
+     * le même document attendent la même préparation.
      *
      * @throws GaimeException        document inconnu, supprimé, vide ou refusé, façade indisponible
      * @throws DocumentReadException document trop volumineux
@@ -154,25 +160,53 @@ public class DocumentReader {
         }
         Instant deadline = clock.instant().plus(properties.timeBudget());
         String key = DocumentCache.key(credentials, externalId);
-        String taskId;
-        synchronized (pendingDownloads) {
-            taskId = pendingDownloads.remove(key);
+        PdfPreparation preparation;
+        synchronized (pdfPreparations) {
+            preparation = pdfPreparations.computeIfAbsent(key, k -> new PdfPreparation());
         }
-        if (taskId == null) {
-            OpenDocument document = open(externalId, credentials);
-            if (document.downloadTaskId == null) {
-                return Optional.of(checkedContent(facade.pdfContent(externalId, maxBytes(), credentials), true));
+        synchronized (preparation) {
+            try {
+                byte[] pdf = preparation.taskId == null ? null : resume(preparation, credentials, deadline);
+                if (pdf == null && preparation.taskId == null) {
+                    OpenDocument document = open(externalId, credentials);
+                    if (document.downloadTaskId == null) {
+                        forget(key, preparation);
+                        return Optional.of(checkedContent(facade.pdfContent(externalId, maxBytes(), credentials),
+                                true));
+                    }
+                    preparation.taskId = document.downloadTaskId;
+                    pdf = awaitDownload(preparation.taskId, credentials, deadline);
+                }
+                if (pdf == null) {
+                    return Optional.empty();
+                }
+                forget(key, preparation);
+                return Optional.of(checkedContent(pdf, true));
+            } catch (RuntimeException e) {
+                forget(key, preparation);
+                throw e;
             }
-            taskId = document.downloadTaskId;
         }
-        byte[] pdf = awaitDownload(taskId, credentials, deadline);
-        if (pdf == null) {
-            synchronized (pendingDownloads) {
-                pendingDownloads.put(key, taskId);
+    }
+
+    /** Suite d'une préparation ; {@code null} et tâche oubliée si la façade l'a expirée entre-temps. */
+    private byte[] resume(PdfPreparation preparation, RequestCredentials credentials, Instant deadline) {
+        try {
+            return awaitDownload(preparation.taskId, credentials, deadline);
+        } catch (GaimeException e) {
+            if (e.kind() != GaimeException.Kind.NOT_FOUND) {
+                throw e;
             }
-            return Optional.empty();
+            LOG.info("Préparation d'un document expirée par la façade : relancée");
+            preparation.taskId = null;
+            return null;
         }
-        return Optional.of(checkedContent(pdf, true));
+    }
+
+    private void forget(String key, PdfPreparation preparation) {
+        synchronized (pdfPreparations) {
+            pdfPreparations.remove(key, preparation);
+        }
     }
 
     /** Charge le PDF ; {@code false} si la préparation par la façade n'est pas terminée dans le budget de temps. */
