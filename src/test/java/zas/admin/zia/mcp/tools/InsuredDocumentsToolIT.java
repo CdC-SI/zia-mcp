@@ -108,6 +108,14 @@ class InsuredDocumentsToolIT {
                     "<insured_documents navs=\"756.1234.5678.97\" total=\"2\" returned=\"2\" truncated=\"false\">",
                     "2025-03-14 | Rentenverfügung | DEC | Décision de rente | - | 4 | RENTES | d-2",
                     "2024-01-08 | Korrespondenz | COR | Courrier | - | 1 | RENTES | d-1");
+            @SuppressWarnings("unchecked")
+            Map<String, Object> structured = (Map<String, Object>) result.structuredContent();
+            assertThat(structured)
+                    .containsEntry("navs", "756.1234.5678.97")
+                    .containsEntry("total", 2)
+                    .containsEntry("truncated", false);
+            assertThat(String.valueOf(result.structuredContent())).contains("externalId=d-2", "date=2025-03-14",
+                    "type=Rentenverfügung", "typeCode=DEC", "pages=4");
         }
         assertThat(FACADE_REQUESTS).extracting(request -> request.get("path"))
                 .containsExactlyInAnyOrder("/gaime-facade/api/documents?navs=" + NAVS, "/gaime-facade/api/documents/types");

@@ -58,6 +58,8 @@ class PersonInfoToolIT {
             assertThat(((TextContent) result.content().getFirst()).text())
                     .startsWith("<person navs=\"756.1234.5678.97\" fictitious=\"true\">")
                     .contains("<reading_note>Données fictives");
+            assertThat(String.valueOf(result.structuredContent()))
+                    .contains("navs=756.1234.5678.97", "fictitious=true");
         }
     }
 }

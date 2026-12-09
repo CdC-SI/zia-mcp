@@ -8,6 +8,7 @@ externes de la Centrale de Compensation. Chaque appel s'exécute avec les droits
 | Chemin | Rôle |
 |---|---|
 | `POST /zia-mcp/mcp` | Endpoint MCP, transport Streamable HTTP **sans état** (JSON-RPC : `initialize`, `tools/list`, `tools/call`). |
+| `GET /zia-mcp/api/documents/{externalId}/pdf` | PDF d'un document du dossier GED pour l'affichage (relais du backend), mêmes en-têtes et limites que `read_insured_document`. |
 | `GET /zia-mcp/actuator/health` | Santé (public). |
 
 ## En-têtes d'une requête MCP
@@ -39,6 +40,9 @@ Documents supprimés exclus, tri du plus récent au plus ancien, libellés des t
   `date | type | type_code | description | comment | pages | business_item | external_id` et une ligne par document
   (troncature annoncée) ;
 - aucun document : `<no_document_found>…</no_document_found>` ;
+- `structuredContent` (succès et aucun document), pour un appel direct par le backend (panneau « Dossier ») :
+  `{navs, total, returned, truncated, documents: [{externalId, date, type, typeCode, description, comment, pages,
+  businessItem}]}`, valeurs non abrégées (`date` ISO ou `null`) ;
 - arguments invalides (NAVS, dates, `limit`) : `<error>…</error>`, sans appel à la façade ;
 - jeton absent ou refusé, droits insuffisants, façade injoignable ou en erreur : résultat MCP `isError` avec un
   message lisible ; de même si un filtre `documentType` ne correspond à aucun code alors que les libellés des types
@@ -76,6 +80,14 @@ cours) reste en cache, par utilisateur, pour les appels suivants. Sorties :
 Façade simulée : PDF générés (texte ASCII fictif), la page 2 de `stub-0004` est une image (page numérisée) ;
 `stub-0007` est supprimé.
 
+### PDF d'un document (REST)
+
+`GET /zia-mcp/api/documents/{externalId}/pdf`, en-têtes `Blue`, `Accept-Language`, `X-Correlation-Id` : PDF sans
+extraction du texte, mêmes contrôles et limites que `read_insured_document`. Réponses : 200 `application/pdf` ;
+401 sans jeton ; 403 droits insuffisants ; 404 document inconnu, supprimé ou vide ; 413 au-delà de 50 Mo ; 503 façade
+indisponible, ou document volumineux encore en préparation (`Retry-After`, la préparation est reprise à l'appel
+suivant).
+
 ### `get_person_info` (bouchon)
 
 Identité d'un assuré à partir de son NAVS. **Bouchon à données fictives** (`FakePersonRegistry`) : aucun registre
@@ -91,6 +103,8 @@ Sorties :
   `navs_active`), suivi d'une `<reading_note>` demandant à l'agent de signaler des données fictives ; identité
   déterministe dérivée du NAVS ;
 - NAVS inconnu (`756.0000.0000.02`) : `<no_person_found>…</no_person_found>` ;
+- `structuredContent` (succès et NAVS inconnu) : `{person: {navs, lastName, firstName, birthDate, sex, nationality,
+  navsActive, fictitious} | null}` ;
 - NAVS invalide : `<error>…</error>`.
 
 Hors de la liste blanche par défaut du backend. Pour l'essayer : ajouter `get_person_info` à `ZIA_MCP_TOOLS` et à

@@ -77,6 +77,27 @@ class InsuredDocumentsToolTest {
                 2023-01-10 | Correspondance | COR | Description a | - | 2 | RENTES | a
                 - | Correspondance | COR | Description d | - | 2 | RENTES | d
                 </insured_documents>""");
+        InsuredDocumentsTool.DocumentList structured = (InsuredDocumentsTool.DocumentList) result.structuredContent();
+        assertThat(structured.navs()).isEqualTo(NAVS);
+        assertThat(structured.total()).isEqualTo(4);
+        assertThat(structured.truncated()).isFalse();
+        assertThat(structured.documents()).extracting(InsuredDocumentsTool.DocumentItem::externalId)
+                .containsExactly("b", "e", "a", "d");
+        assertThat(structured.documents().get(1)).isEqualTo(new InsuredDocumentsTool.DocumentItem("e", "2024-05-05",
+                "Décision de rente", "DEC", "Décision <révisée>", "Rente | AVS\nversée", 7, null));
+        assertThat(structured.documents().get(3).date()).isNull();
+    }
+
+    @Test
+    void unknownTypeCode_isItsOwnLabel_andBlankTypeHasNone() {
+        when(facade.findDocuments(PARSED, CREDENTIALS)).thenReturn(List.of(
+                document("x", "2025-01-01", "ZZZ"), document("y", "2024-01-01", "")));
+
+        InsuredDocumentsTool.DocumentList structured = (InsuredDocumentsTool.DocumentList)
+                tool.list(NAVS, null, null, null, null, CREDENTIALS).structuredContent();
+
+        assertThat(structured.documents()).extracting(InsuredDocumentsTool.DocumentItem::type)
+                .containsExactly("ZZZ", null);
     }
 
     @Test
@@ -132,6 +153,12 @@ class InsuredDocumentsToolTest {
 
         assertThat(text(tool.list(NAVS, null, null, null, 3, CREDENTIALS))).contains("returned=\"3\"");
         assertThat(text(tool.list(NAVS, null, null, null, 1000, CREDENTIALS))).contains("returned=\"200\"");
+        InsuredDocumentsTool.DocumentList structured = (InsuredDocumentsTool.DocumentList)
+                tool.list(NAVS, null, null, null, 200, CREDENTIALS).structuredContent();
+        assertThat(structured.total()).isEqualTo(250);
+        assertThat(structured.returned()).isEqualTo(200);
+        assertThat(structured.truncated()).isTrue();
+        assertThat(structured.documents()).hasSize(200);
     }
 
     @Test
@@ -142,6 +169,8 @@ class InsuredDocumentsToolTest {
         assertThat(text(tool.list(NAVS, null, null, null, null, CREDENTIALS))).isEqualTo(
                 "<no_document_found>Aucun document visible par l'utilisateur dans le dossier GED de l'assuré "
                         + "756.1234.5678.97.</no_document_found>");
+        assertThat(tool.list(NAVS, null, null, null, null, CREDENTIALS).structuredContent())
+                .isEqualTo(new InsuredDocumentsTool.DocumentList(NAVS, 0, 0, false, List.of()));
         verify(facade, never()).documentTypes(any());
     }
 

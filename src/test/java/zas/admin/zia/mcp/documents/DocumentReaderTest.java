@@ -210,6 +210,87 @@ class DocumentReaderTest {
     }
 
     @Test
+    void pdf_withoutToken_isRefused() {
+        RequestCredentials anonymous = new RequestCredentials(null, "fr", null);
+
+        assertThatThrownBy(() -> reader().pdf(ID, anonymous)).isInstanceOfSatisfying(GaimeException.class,
+                e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.UNAUTHORIZED));
+        verify(facade, never()).document(anyString(), any());
+    }
+
+    @Test
+    void pdf_smallDocument_isDownloadedDirectly_withoutTextExtraction() {
+        byte[] pdf = {1, 2, 3};
+        document(pdf);
+
+        assertThat(reader().pdf(ID, CREDENTIALS)).contains(pdf);
+        verify(facade, never()).requestPdfDownload(anyString(), any());
+    }
+
+    @Test
+    void pdf_deletedOrTooLargeDocument_isRefusedBeforeDownload() {
+        when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, 10L, true));
+        when(facade.document("big", CREDENTIALS)).thenReturn(details("big", 60 * MB, false));
+        DocumentReader reader = reader();
+
+        assertThatThrownBy(() -> reader.pdf(ID, CREDENTIALS)).isInstanceOfSatisfying(GaimeException.class,
+                e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND));
+        assertThatThrownBy(() -> reader.pdf("big", CREDENTIALS)).isInstanceOf(DocumentReadException.class);
+        verify(facade, never()).pdfContent(anyString(), anyLong(), any());
+    }
+
+    @Test
+    void pdf_emptyContent_isNotFound_andOversizedContent_isTooLarge() {
+        when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, null, false));
+        when(facade.pdfContent(eq(ID), anyLong(), eq(CREDENTIALS)))
+                .thenReturn(new byte[0], new byte[(int) (50 * MB) + 1]);
+        DocumentReader reader = reader();
+
+        assertThatThrownBy(() -> reader.pdf(ID, CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND))
+                .hasMessage(DocumentReader.EMPTY);
+        assertThatThrownBy(() -> reader.pdf(ID, CREDENTIALS)).isInstanceOf(DocumentReadException.class);
+    }
+
+    @Test
+    void pdf_preparationBeyondTheTimeBudget_isEmpty_thenResumedWithTheSameTask() {
+        when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, 20 * MB, false));
+        when(facade.requestPdfDownload(ID, CREDENTIALS)).thenReturn("task-1");
+        when(facade.downloadTask("task-1", CREDENTIALS)).thenReturn(new GaimeDownloadTask("task-1", "RUNNING", null));
+        DocumentReader reader = reader();
+
+        assertThat(reader.pdf(ID, CREDENTIALS)).isEmpty();
+
+        byte[] pdf = {4, 5};
+        when(facade.downloadTask("task-1", CREDENTIALS))
+                .thenReturn(new GaimeDownloadTask("task-1", GaimeDownloadTask.COMPLETED, null));
+        when(facade.downloadedContent(eq("task-1"), anyLong(), eq(CREDENTIALS))).thenReturn(pdf);
+
+        assertThat(reader.pdf(ID, CREDENTIALS)).contains(pdf);
+        verify(facade, times(1)).document(ID, CREDENTIALS);
+        verify(facade, times(1)).requestPdfDownload(ID, CREDENTIALS);
+    }
+
+    @Test
+    void pdf_pendingPreparations_areBounded() {
+        when(facade.document(anyString(), eq(CREDENTIALS)))
+                .thenAnswer(invocation -> details(invocation.getArgument(0), 20 * MB, false));
+        when(facade.requestPdfDownload(anyString(), eq(CREDENTIALS))).thenReturn("task");
+        when(facade.downloadTask("task", CREDENTIALS)).thenReturn(new GaimeDownloadTask("task", "RUNNING", null));
+        DocumentReader reader = reader();
+
+        for (int i = 0; i <= 20; i++) {
+            assertThat(reader.pdf("doc-" + i, CREDENTIALS)).isEmpty();
+        }
+        assertThat(reader.pdf("doc-20", CREDENTIALS)).isEmpty();
+        assertThat(reader.pdf("doc-0", CREDENTIALS)).isEmpty();
+
+        verify(facade, times(1)).requestPdfDownload("doc-20", CREDENTIALS);
+        verify(facade, times(2)).requestPdfDownload("doc-0", CREDENTIALS);
+    }
+
+    @Test
     void read_interruptedWhileWaiting_returnsWhatIsReady() {
         when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, 20 * MB, false));
         when(facade.requestPdfDownload(ID, CREDENTIALS)).thenReturn("task-1");

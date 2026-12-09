@@ -12,8 +12,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
 
@@ -27,6 +29,7 @@ import java.util.regex.Pattern;
 public class DocumentReader {
 
     static final String DELETED = "Ce document a été supprimé de la GED.";
+    static final String EMPTY = "Le document est vide dans la GED.";
     static final String OCR_UNAVAILABLE = "page numérisée : OCR non disponible";
     static final String OCR_FAILED = "page numérisée : l'OCR n'a pas pu la lire";
     static final String TEXT_LIMIT = "page non lue : le texte du document dépasse la limite de lecture de ZIA";
@@ -49,6 +52,8 @@ public class DocumentReader {
     private final Clock clock;
     private final Sleeper sleeper;
     private final DocumentCache cache;
+    /** Préparations de PDF en cours pour l'affichage, par utilisateur et document (les plus anciennes oubliées). */
+    private final Map<String, String> pendingDownloads;
 
     public DocumentReader(GaimeFacade facade, DocumentOcr ocr, DocumentReadingProperties properties) {
         this(facade, ocr, properties, Clock.systemUTC(), duration -> Thread.sleep(duration.toMillis()));
@@ -63,6 +68,13 @@ public class DocumentReader {
         this.sleeper = sleeper;
         this.cache = new DocumentCache(properties.cacheMaxEntries(), properties.cacheMaxSize().toBytes(),
                 properties.cacheTtl(), clock);
+        int maxPending = properties.cacheMaxEntries();
+        this.pendingDownloads = new LinkedHashMap<>() {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+                return size() > maxPending;
+            }
+        };
     }
 
     /**
@@ -128,39 +140,92 @@ public class DocumentReader {
         return document;
     }
 
+    /**
+     * PDF du document pour l'affichage, sans extraction du texte. Un document volumineux est préparé par la façade :
+     * si la préparation n'est pas terminée dans le budget de temps, le résultat est vide et la préparation en cours est
+     * reprise à l'appel suivant.
+     *
+     * @throws GaimeException        document inconnu, supprimé, vide ou refusé, façade indisponible
+     * @throws DocumentReadException document trop volumineux
+     */
+    public Optional<byte[]> pdf(String externalId, RequestCredentials credentials) {
+        if (credentials.bearer() == null) {
+            throw GaimeException.missingToken();
+        }
+        Instant deadline = clock.instant().plus(properties.timeBudget());
+        String key = DocumentCache.key(credentials, externalId);
+        String taskId;
+        synchronized (pendingDownloads) {
+            taskId = pendingDownloads.remove(key);
+        }
+        if (taskId == null) {
+            OpenDocument document = open(externalId, credentials);
+            if (document.downloadTaskId == null) {
+                return Optional.of(checkedContent(facade.pdfContent(externalId, maxBytes(), credentials), true));
+            }
+            taskId = document.downloadTaskId;
+        }
+        byte[] pdf = awaitDownload(taskId, credentials, deadline);
+        if (pdf == null) {
+            synchronized (pendingDownloads) {
+                pendingDownloads.put(key, taskId);
+            }
+            return Optional.empty();
+        }
+        return Optional.of(checkedContent(pdf, true));
+    }
+
     /** Charge le PDF ; {@code false} si la préparation par la façade n'est pas terminée dans le budget de temps. */
     private boolean prepare(OpenDocument document, RequestCredentials credentials, Instant deadline) {
         if (document.downloadTaskId == null) {
             load(document, facade.pdfContent(document.details.externalId(), maxBytes(), credentials));
             return true;
         }
+        byte[] pdf = awaitDownload(document.downloadTaskId, credentials, deadline);
+        if (pdf == null) {
+            return false;
+        }
+        document.downloadTaskId = null;
+        load(document, pdf);
+        return true;
+    }
+
+    /** Contenu préparé par la façade ; {@code null} si la préparation n'est pas terminée dans le budget de temps. */
+    private byte[] awaitDownload(String taskId, RequestCredentials credentials, Instant deadline) {
         while (true) {
-            GaimeDownloadTask task = facade.downloadTask(document.downloadTaskId, credentials);
+            GaimeDownloadTask task = facade.downloadTask(taskId, credentials);
             if (task.completed()) {
-                load(document, facade.downloadedContent(document.downloadTaskId, maxBytes(), credentials));
-                document.downloadTaskId = null;
-                return true;
+                return facade.downloadedContent(taskId, maxBytes(), credentials);
             }
             if (task.failed()) {
-                LOG.warn("read_insured_document : préparation du document en échec par la façade");
+                LOG.warn("Préparation d'un document en échec par la façade");
                 throw new GaimeException(GaimeException.Kind.UNAVAILABLE,
                         "La GED n'a pas pu préparer ce document. Réessayer plus tard.", null);
             }
             if (!pause(properties.downloadPollInterval(), deadline)) {
-                return false;
+                return null;
             }
         }
     }
 
-    private void load(OpenDocument document, byte[] pdf) {
+    /** Contrôle le contenu reçu ; un document vide est introuvable pour l'affichage, illisible pour la lecture. */
+    private byte[] checkedContent(byte[] pdf, boolean display) {
         if (pdf.length > maxBytes()) {
             // Lecture interrompue par la façade : la taille réelle n'est pas connue.
             throw new DocumentReadException("Le document est trop volumineux pour être lu par ZIA (plus de "
                     + megabytes(maxBytes()) + " Mo).", null);
         }
         if (pdf.length == 0) {
-            throw new DocumentReadException("Le document est vide dans la GED.", null);
+            if (display) {
+                throw new GaimeException(GaimeException.Kind.NOT_FOUND, EMPTY, null);
+            }
+            throw new DocumentReadException(EMPTY, null);
         }
+        return pdf;
+    }
+
+    private void load(OpenDocument document, byte[] pdf) {
+        checkedContent(pdf, false);
         document.load(PdfPages.parse(pdf, properties.minTextChars(), maxPageChars(),
                 properties.maxDocumentChars()));
         boolean ocrAvailable = ocr.available();

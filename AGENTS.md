@@ -18,7 +18,8 @@ Endpoints, variables d'environnement et outils : voir `README.md`.
   - un package par système métier (ex. `gaime/` : client REST, propriétés, DTO, façade simulée) ; `person/` : registre
     des personnes, bouchon `FakePersonRegistry` à données fictives en attendant le choix du WS) ;
   - `documents/` : lecture des documents GED (`DocumentReader` : PDF par la façade, texte par PDFBox, OCR des pages
-    numérisées par `DocumentOcr`, cache par jeton, budgets de caractères et de temps) ;
+    numérisées par `DocumentOcr`, cache par jeton, budgets de caractères et de temps ; `DocumentPdfController` : PDF
+    pour l'affichage par le backend) ;
   - `tools/` : outils MCP (`@McpTool`).
 
 ## Build & tests
