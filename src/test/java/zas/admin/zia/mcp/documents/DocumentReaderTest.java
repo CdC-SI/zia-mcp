@@ -330,6 +330,7 @@ class DocumentReaderTest {
                 .thenAnswer(invocation -> details(invocation.getArgument(0), 20 * MB, false));
         when(facade.requestPdfDownload(ID, CREDENTIALS)).thenReturn("task-1");
         when(facade.requestPdfDownload("doc-2", CREDENTIALS)).thenReturn("task-2");
+        when(facade.requestPdfDownload("doc-3", CREDENTIALS)).thenReturn("task-2");
         CountDownLatch release = new CountDownLatch(1);
         when(facade.downloadTask("task-1", CREDENTIALS)).thenAnswer(invocation -> {
             release.await(5, TimeUnit.SECONDS);
@@ -346,6 +347,8 @@ class DocumentReaderTest {
             Future<Optional<byte[]>> first = executor.submit(() -> reader.pdf(ID, CREDENTIALS));
             verify(facade, timeout(5000)).downloadTask("task-1", CREDENTIALS);
             assertThat(reader.pdf("doc-2", CREDENTIALS)).isEmpty();
+            assertThat(reader.pdf("doc-3", CREDENTIALS)).isEmpty();
+            assertThat(reader.pdf("doc-2", CREDENTIALS)).isEmpty();
             Future<Optional<byte[]>> second = executor.submit(() -> reader.pdf(ID, CREDENTIALS));
             Thread.sleep(100);
             release.countDown();
@@ -354,6 +357,8 @@ class DocumentReaderTest {
             assertThat(second.get(5, TimeUnit.SECONDS)).isPresent();
         }
         verify(facade, times(1)).requestPdfDownload(ID, CREDENTIALS);
+        // Préparations inactives au-delà de la limite oubliées dès la fin de l'appel, malgré l'appel actif.
+        verify(facade, times(2)).requestPdfDownload("doc-2", CREDENTIALS);
     }
 
     @Test

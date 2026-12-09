@@ -173,6 +173,7 @@ public class DocumentReader {
         } finally {
             synchronized (pdfPreparations) {
                 preparation.users--;
+                trimPdfPreparations();
             }
         }
     }
@@ -215,6 +216,16 @@ public class DocumentReader {
             LOG.info("Préparation d'un document expirée par la façade : relancée");
             preparation.taskId = null;
             return null;
+        }
+    }
+
+    /** Oublie les plus anciennes préparations inactives au-delà de la limite (sous le verrou de la map). */
+    private void trimPdfPreparations() {
+        var entries = pdfPreparations.values().iterator();
+        while (pdfPreparations.size() > properties.cacheMaxEntries() && entries.hasNext()) {
+            if (entries.next().users == 0) {
+                entries.remove();
+            }
         }
     }
 
