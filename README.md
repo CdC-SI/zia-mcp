@@ -60,7 +60,7 @@ Métadonnées par `GET /api/documents/{externalId}` (document supprimé refusé)
 `GET /api/documents?externalId=&pdf=true`, ou par préparation asynchrone de la façade
 (`POST /api/documents/download-requests`, suivi puis `…/{taskId}/content`) au-delà de 10 Mo ; 50 Mo au plus. Texte
 des pages par PDFBox ; une page avec image et presque sans texte est numérisée et lue par l'OCR de zia-translation
-(profil `internal`, `ZIA_OCR_ENABLED`), avec le jeton de l'utilisateur. Chaque appel renvoie des pages entières dans
+(profil `internal`, `ZIA_OCR_URL`), avec le jeton de l'utilisateur. Chaque appel renvoie des pages entières dans
 un budget de caractères (une première page plus longue est tronquée) et de temps : le document ouvert (texte, OCR en
 cours) reste en cache, par utilisateur, pour les appels suivants. Sorties :
 
@@ -109,8 +109,7 @@ Hors de la liste blanche par défaut du backend. Pour l'essayer : ajouter `get_p
 | `ZIA_DOCUMENTS_MAX_CHARS` | `24000` | Caractères de texte renvoyés au plus par appel de `read_insured_document`. |
 | `ZIA_DOCUMENTS_TIME_BUDGET` | `30s` | Durée maximale d'un appel (sous le timeout MCP du backend, 40 s). |
 | `ZIA_DOCUMENTS_MAX_SIZE` | `50MB` | Taille maximale d'un document lu. |
-| `ZIA_OCR_ENABLED` | `false` | OCR des pages numérisées par zia-translation (profil `internal`, `jweb-zia-starter`). |
-| `TRANSLATION_URL` | — | URL de l'API de zia-translation (`…/api/translation`), requise si `ZIA_OCR_ENABLED`. |
+| `ZIA_OCR_URL` | — | URL racine de zia-translation (ex. `https://gateway-d.zas.admin.ch/zia-trad`, sans `/api/…`) : active l'OCR des pages numérisées (profil `internal`, `jweb-zia-starter`). |
 
 Autres réglages de lecture (`zia.documents.*` : intervalles de suivi, taille des lots d'OCR, cache, texte
 extrait au plus d'un document) : voir `DocumentReadingProperties`.

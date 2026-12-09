@@ -14,7 +14,7 @@ import java.util.Map;
 
 /**
  * OCR par le service de zia-translation ({@link OcrClient} de {@code jweb-zia-starter}), avec le jeton Blue de
- * l'utilisateur. Disponible si le client est configuré ({@code jweb.zia.enabled}, {@code jweb.zia.translation.url}).
+ * l'utilisateur. Disponible si le client est configuré ({@code jweb.zia.ocr.url}).
  */
 public class TranslationDocumentOcr implements DocumentOcr {
 
