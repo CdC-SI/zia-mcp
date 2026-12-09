@@ -1,10 +1,10 @@
 package zas.admin.zia.mcp.documents;
 
-import ch.admin.zas.jweb.translation.client.OcrClient;
-import ch.admin.zas.jweb.translation.model.ocr.OcrJob;
-import ch.admin.zas.jweb.translation.model.ocr.OcrJobStatus;
-import ch.admin.zas.jweb.translation.model.ocr.OcrPage;
-import ch.admin.zas.jweb.translation.model.ocr.OcrRequest;
+import ch.admin.zas.jweb.zia.client.OcrClient;
+import ch.admin.zas.jweb.zia.model.ocr.OcrJob;
+import ch.admin.zas.jweb.zia.model.ocr.OcrJobStatus;
+import ch.admin.zas.jweb.zia.model.ocr.OcrPage;
+import ch.admin.zas.jweb.zia.model.ocr.OcrRequest;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;

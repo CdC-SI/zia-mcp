@@ -1,6 +1,6 @@
 package zas.admin.zia.mcp.documents;
 
-import ch.admin.zas.jweb.translation.client.OcrClient;
+import ch.admin.zas.jweb.zia.client.OcrClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
