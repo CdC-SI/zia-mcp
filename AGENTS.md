@@ -43,6 +43,21 @@ Endpoints, variables d'environnement et outils : voir `README.md`.
   `src/internal-test/java`, et la dépendance est déclarée dans le profil `internal`. Le code commun ne référence jamais
   une classe interne : la CI GitHub (sans registre) compile et teste tout le reste.
 
+## Principes d'ingénierie (sobriété)
+
+Les agents de code produisent souvent bien plus de code que nécessaire, sans gain de réussite
+(« Don't Over-Engineer It », arXiv:2612.04613). Pour toute tâche :
+
+- Faire le plus petit changement qui satisfait entièrement le besoin.
+- Réutiliser les abstractions et les patterns d'architecture existants.
+- Pas de fonctionnalité spéculative ni de dépendance inutile.
+- Pas de refactoring ni de reformatage sans lien avec la demande.
+- Ajouter ou mettre à jour les tests nécessaires pour vérifier le comportement demandé (seuils de couverture compris).
+- Préserver les garanties existantes de sécurité et de gestion des erreurs.
+- Demander l'accord avant d'élargir le périmètre d'une tâche.
+- Justifier chaque fichier modifié (corps de PR).
+- Préférer la simplicité à l'extensibilité prématurée.
+
 ## Conventions de code
 
 - **Pas de Lombok.** Records pour les DTO et les valeurs ; injection par constructeur ; propriétés typées
