@@ -25,6 +25,10 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
@@ -136,6 +140,33 @@ class ReadInsuredDocumentToolIT {
 
             assertThat(result.isError()).isTrue();
             assertThat(text(result)).contains("Document introuvable");
+        }
+    }
+
+    @Test
+    void pdfEndpoint_returnsTheDocument_withTheUserToken() throws Exception {
+        HttpResponse<byte[]> response = pdf("d-2", bearer);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type")).hasValue("application/pdf");
+        assertThat(response.body()).isEqualTo(PDF);
+        assertThat(FACADE_REQUESTS).allSatisfy(request -> assertThat(request.get("blue")).isEqualTo(bearer));
+    }
+
+    @Test
+    void pdfEndpoint_withoutToken_isUnauthorized_andUnknownDocument_isNotFound() throws Exception {
+        assertThat(pdf("d-2", null).statusCode()).isEqualTo(401);
+        assertThat(pdf("inconnu", bearer).statusCode()).isEqualTo(404);
+    }
+
+    private HttpResponse<byte[]> pdf(String externalId, String token) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(
+                URI.create("http://localhost:" + port + "/zia-mcp/api/documents/" + externalId + "/pdf"));
+        if (token != null) {
+            request.header("Blue", token);
+        }
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            return http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
         }
     }
 

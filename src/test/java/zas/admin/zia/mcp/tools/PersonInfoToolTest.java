@@ -47,6 +47,8 @@ class PersonInfoToolTest {
                 navs_active: true
                 </person>
                 """ + PersonInfoTool.FICTITIOUS_NOTE);
+        assertThat(result.structuredContent()).isEqualTo(new PersonInfoTool.PersonResult(new PersonInfoTool.PersonItem(
+                "756.1234.5678.97", "Muster <x>", "Anna", "1975-04-12", "F", "CH", true, true)));
     }
 
     @Test
@@ -57,6 +59,16 @@ class PersonInfoToolTest {
         assertThat(text(tool.find("7561234567897", CREDENTIALS)))
                 .contains("fictitious=\"false\"", "last_name: -", "birth_date: -", "navs_active: false")
                 .doesNotContain("reading_note");
+        assertThat(((PersonInfoTool.PersonResult) tool.find("7561234567897", CREDENTIALS).structuredContent())
+                .person().birthDate()).isNull();
+    }
+
+    @Test
+    void unknownPerson_hasNullStructuredPerson() {
+        when(registry.find(NAVS, CREDENTIALS)).thenReturn(Optional.empty());
+
+        assertThat(tool.find("7561234567897", CREDENTIALS).structuredContent())
+                .isEqualTo(new PersonInfoTool.PersonResult(null));
     }
 
     @Test

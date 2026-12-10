@@ -119,10 +119,11 @@ public class InsuredDocumentsTool {
                         + "Réessayer plus tard, filtrer par code de type (colonne type_code) ou relancer sans filtre "
                         + "de type.");
             }
+            DocumentList structured = DocumentList.of(navs, matching, limit, labels);
             if (matching.isEmpty()) {
-                return text(noDocument(navs, typeFilter, from, to, documents.isEmpty()));
+                return structured(noDocument(navs, typeFilter, from, to, documents.isEmpty()), structured);
             }
-            return text(render(navs, typeFilter, from, to, matching, limit, labels));
+            return structured(render(navs, typeFilter, from, to, matching, limit, labels), structured);
         } catch (GaimeException e) {
             return error(e.getMessage());
         } catch (RuntimeException e) {
@@ -248,6 +249,38 @@ public class InsuredDocumentsTool {
 
     private static CallToolResult text(String content) {
         return CallToolResult.builder().addTextContent(content).build();
+    }
+
+    private static CallToolResult structured(String content, Object structuredContent) {
+        return CallToolResult.builder().addTextContent(content).structuredContent(structuredContent).build();
+    }
+
+    /**
+     * Contenu structuré du résultat, pour un appel direct par le backend (panneau « Dossier ») : mêmes documents que
+     * le texte, valeurs non abrégées.
+     */
+    public record DocumentList(String navs, int total, int returned, boolean truncated, List<DocumentItem> documents) {
+
+        static DocumentList of(Navs navs, List<GaimeDocument> matching, int limit, DocumentTypeCatalog.Labels labels) {
+            List<DocumentItem> returned = matching.stream().limit(limit)
+                    .map(document -> DocumentItem.of(document, labels))
+                    .toList();
+            return new DocumentList(navs.toString(), matching.size(), returned.size(),
+                    returned.size() < matching.size(), returned);
+        }
+    }
+
+    /** Document de {@link DocumentList} ; {@code type} : libellé du type (son code s'il est inconnu). */
+    public record DocumentItem(String externalId, String date, String type, String typeCode, String description,
+                               String comment, int pages, String businessItem) {
+
+        static DocumentItem of(GaimeDocument document, DocumentTypeCatalog.Labels labels) {
+            String label = labels.of(document.documentType());
+            return new DocumentItem(document.externalId(),
+                    document.documentDate() == null ? null : document.documentDate().toString(),
+                    label.isBlank() ? null : label, document.documentType(),
+                    document.description(), document.comment(), document.nbPages(), document.businessItem());
+        }
     }
 
     private static CallToolResult error(String message) {

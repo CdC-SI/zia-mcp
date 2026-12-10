@@ -13,7 +13,13 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,6 +31,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -207,6 +214,169 @@ class DocumentReaderTest {
                         e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.UNAVAILABLE));
         assertThatThrownBy(() -> reader.read(ID, 1, CREDENTIALS)).isInstanceOf(GaimeException.class);
         verify(facade, times(2)).requestPdfDownload(ID, CREDENTIALS);
+    }
+
+    @Test
+    void pdf_withoutToken_isRefused() {
+        RequestCredentials anonymous = new RequestCredentials(null, "fr", null);
+
+        assertThatThrownBy(() -> reader().pdf(ID, anonymous)).isInstanceOfSatisfying(GaimeException.class,
+                e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.UNAUTHORIZED));
+        verify(facade, never()).document(anyString(), any());
+    }
+
+    @Test
+    void pdf_smallDocument_isDownloadedDirectly_withoutTextExtraction() {
+        byte[] pdf = {1, 2, 3};
+        document(pdf);
+
+        assertThat(reader().pdf(ID, CREDENTIALS)).contains(pdf);
+        verify(facade, never()).requestPdfDownload(anyString(), any());
+    }
+
+    @Test
+    void pdf_deletedOrTooLargeDocument_isRefusedBeforeDownload() {
+        when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, 10L, true));
+        when(facade.document("big", CREDENTIALS)).thenReturn(details("big", 60 * MB, false));
+        DocumentReader reader = reader();
+
+        assertThatThrownBy(() -> reader.pdf(ID, CREDENTIALS)).isInstanceOfSatisfying(GaimeException.class,
+                e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND));
+        assertThatThrownBy(() -> reader.pdf("big", CREDENTIALS)).isInstanceOf(DocumentReadException.class);
+        verify(facade, never()).pdfContent(anyString(), anyLong(), any());
+    }
+
+    @Test
+    void pdf_emptyContent_isNotFound_andOversizedContent_isTooLarge() {
+        when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, null, false));
+        when(facade.pdfContent(eq(ID), anyLong(), eq(CREDENTIALS)))
+                .thenReturn(new byte[0], new byte[(int) (50 * MB) + 1]);
+        DocumentReader reader = reader();
+
+        assertThatThrownBy(() -> reader.pdf(ID, CREDENTIALS))
+                .isInstanceOfSatisfying(GaimeException.class,
+                        e -> assertThat(e.kind()).isEqualTo(GaimeException.Kind.NOT_FOUND))
+                .hasMessage(DocumentReader.EMPTY);
+        assertThatThrownBy(() -> reader.pdf(ID, CREDENTIALS)).isInstanceOf(DocumentReadException.class);
+    }
+
+    @Test
+    void pdf_preparationBeyondTheTimeBudget_isEmpty_thenResumedWithTheSameTask() {
+        when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, 20 * MB, false));
+        when(facade.requestPdfDownload(ID, CREDENTIALS)).thenReturn("task-1");
+        when(facade.downloadTask("task-1", CREDENTIALS)).thenReturn(new GaimeDownloadTask("task-1", "RUNNING", null));
+        DocumentReader reader = reader();
+
+        assertThat(reader.pdf(ID, CREDENTIALS)).isEmpty();
+
+        byte[] pdf = {4, 5};
+        when(facade.downloadTask("task-1", CREDENTIALS))
+                .thenReturn(new GaimeDownloadTask("task-1", GaimeDownloadTask.COMPLETED, null));
+        when(facade.downloadedContent(eq("task-1"), anyLong(), eq(CREDENTIALS))).thenReturn(pdf);
+
+        assertThat(reader.pdf(ID, CREDENTIALS)).contains(pdf);
+        verify(facade, times(1)).document(ID, CREDENTIALS);
+        verify(facade, times(1)).requestPdfDownload(ID, CREDENTIALS);
+    }
+
+    @Test
+    void pdf_expiredPreparation_isRecreated() {
+        when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, 20 * MB, false));
+        when(facade.requestPdfDownload(ID, CREDENTIALS)).thenReturn("task-1", "task-2");
+        when(facade.downloadTask("task-1", CREDENTIALS)).thenReturn(new GaimeDownloadTask("task-1", "RUNNING", null));
+        DocumentReader reader = reader();
+        assertThat(reader.pdf(ID, CREDENTIALS)).isEmpty();
+
+        when(facade.downloadTask("task-1", CREDENTIALS))
+                .thenThrow(new GaimeException(GaimeException.Kind.NOT_FOUND, "expirée", null));
+        when(facade.downloadTask("task-2", CREDENTIALS))
+                .thenReturn(new GaimeDownloadTask("task-2", GaimeDownloadTask.COMPLETED, null));
+        byte[] pdf = {7};
+        when(facade.downloadedContent(eq("task-2"), anyLong(), eq(CREDENTIALS))).thenReturn(pdf);
+
+        assertThat(reader.pdf(ID, CREDENTIALS)).contains(pdf);
+        verify(facade, times(2)).requestPdfDownload(ID, CREDENTIALS);
+    }
+
+    @Test
+    void pdf_concurrentRequests_shareThePreparation() throws Exception {
+        when(facade.document(ID, CREDENTIALS)).thenReturn(details(ID, 20 * MB, false));
+        when(facade.requestPdfDownload(ID, CREDENTIALS)).thenReturn("task-1");
+        CountDownLatch release = new CountDownLatch(1);
+        when(facade.downloadTask("task-1", CREDENTIALS)).thenAnswer(invocation -> {
+            release.await(5, TimeUnit.SECONDS);
+            return new GaimeDownloadTask("task-1", GaimeDownloadTask.COMPLETED, null);
+        });
+        byte[] pdf = {9};
+        when(facade.downloadedContent(eq("task-1"), anyLong(), eq(CREDENTIALS))).thenReturn(pdf);
+        DocumentReader reader = reader();
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Optional<byte[]>> first = executor.submit(() -> reader.pdf(ID, CREDENTIALS));
+            verify(facade, timeout(5000)).downloadTask("task-1", CREDENTIALS);
+            Future<Optional<byte[]>> second = executor.submit(() -> reader.pdf(ID, CREDENTIALS));
+            Thread.sleep(100);
+            release.countDown();
+
+            assertThat(first.get(5, TimeUnit.SECONDS)).contains(pdf);
+            assertThat(second.get(5, TimeUnit.SECONDS)).contains(pdf);
+        }
+        verify(facade, times(1)).requestPdfDownload(ID, CREDENTIALS);
+    }
+
+    @Test
+    void pdf_inFlightPreparation_isNotEvicted() throws Exception {
+        when(facade.document(anyString(), eq(CREDENTIALS)))
+                .thenAnswer(invocation -> details(invocation.getArgument(0), 20 * MB, false));
+        when(facade.requestPdfDownload(ID, CREDENTIALS)).thenReturn("task-1");
+        when(facade.requestPdfDownload("doc-2", CREDENTIALS)).thenReturn("task-2");
+        when(facade.requestPdfDownload("doc-3", CREDENTIALS)).thenReturn("task-2");
+        CountDownLatch release = new CountDownLatch(1);
+        when(facade.downloadTask("task-1", CREDENTIALS)).thenAnswer(invocation -> {
+            release.await(5, TimeUnit.SECONDS);
+            return new GaimeDownloadTask("task-1", GaimeDownloadTask.COMPLETED, null);
+        });
+        when(facade.downloadTask("task-2", CREDENTIALS)).thenReturn(new GaimeDownloadTask("task-2", "RUNNING", null));
+        when(facade.downloadedContent(eq("task-1"), anyLong(), eq(CREDENTIALS))).thenReturn(new byte[]{1});
+        DocumentReadingProperties oneEntry = new DocumentReadingProperties(24000, Duration.ofSeconds(30),
+                DataSize.ofMegabytes(10), DataSize.ofMegabytes(50), Duration.ofSeconds(1), Duration.ofSeconds(2), 8,
+                20, Duration.ofMinutes(15), 1, DataSize.ofMegabytes(200), 2_000_000);
+        DocumentReader reader = reader(oneEntry);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            Future<Optional<byte[]>> first = executor.submit(() -> reader.pdf(ID, CREDENTIALS));
+            verify(facade, timeout(5000)).downloadTask("task-1", CREDENTIALS);
+            assertThat(reader.pdf("doc-2", CREDENTIALS)).isEmpty();
+            assertThat(reader.pdf("doc-3", CREDENTIALS)).isEmpty();
+            assertThat(reader.pdf("doc-2", CREDENTIALS)).isEmpty();
+            Future<Optional<byte[]>> second = executor.submit(() -> reader.pdf(ID, CREDENTIALS));
+            Thread.sleep(100);
+            release.countDown();
+
+            assertThat(first.get(5, TimeUnit.SECONDS)).isPresent();
+            assertThat(second.get(5, TimeUnit.SECONDS)).isPresent();
+        }
+        verify(facade, times(1)).requestPdfDownload(ID, CREDENTIALS);
+        // Préparations inactives au-delà de la limite oubliées dès la fin de l'appel, malgré l'appel actif.
+        verify(facade, times(2)).requestPdfDownload("doc-2", CREDENTIALS);
+    }
+
+    @Test
+    void pdf_pendingPreparations_areBounded() {
+        when(facade.document(anyString(), eq(CREDENTIALS)))
+                .thenAnswer(invocation -> details(invocation.getArgument(0), 20 * MB, false));
+        when(facade.requestPdfDownload(anyString(), eq(CREDENTIALS))).thenReturn("task");
+        when(facade.downloadTask("task", CREDENTIALS)).thenReturn(new GaimeDownloadTask("task", "RUNNING", null));
+        DocumentReader reader = reader();
+
+        for (int i = 0; i <= 20; i++) {
+            assertThat(reader.pdf("doc-" + i, CREDENTIALS)).isEmpty();
+        }
+        assertThat(reader.pdf("doc-20", CREDENTIALS)).isEmpty();
+        assertThat(reader.pdf("doc-0", CREDENTIALS)).isEmpty();
+
+        verify(facade, times(1)).requestPdfDownload("doc-20", CREDENTIALS);
+        verify(facade, times(2)).requestPdfDownload("doc-0", CREDENTIALS);
     }
 
     @Test

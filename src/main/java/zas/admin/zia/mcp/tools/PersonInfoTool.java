@@ -64,8 +64,11 @@ public class PersonInfoTool {
         try {
             Optional<Person> person = registry.find(navs, credentials);
             LOG.info("{} : personne {}", NAME, person.isPresent() ? "trouvée" : "inconnue");
-            return text(person.map(PersonInfoTool::render).orElseGet(() -> "<no_person_found>Aucune personne "
-                    + "connue pour le NAVS " + navs + ".</no_person_found>"));
+            return CallToolResult.builder()
+                    .addTextContent(person.map(PersonInfoTool::render).orElseGet(() -> "<no_person_found>Aucune "
+                            + "personne connue pour le NAVS " + navs + ".</no_person_found>"))
+                    .structuredContent(new PersonResult(person.map(PersonItem::of).orElse(null)))
+                    .build();
         } catch (RuntimeException e) {
             LOG.error("{} : erreur inattendue ({})", NAME, e.getClass().getSimpleName());
             LOG.debug("{} : erreur inattendue", NAME, e);
@@ -93,5 +96,20 @@ public class PersonInfoTool {
 
     private static CallToolResult text(String content) {
         return CallToolResult.builder().addTextContent(content).build();
+    }
+
+    /** Contenu structuré du résultat, pour un appel direct par le backend ; {@code person} nul si inconnue. */
+    public record PersonResult(PersonItem person) {
+    }
+
+    /** Personne de {@link PersonResult} ; {@code navs} au format {@code 756.xxxx.xxxx.xx}, dates ISO. */
+    public record PersonItem(String navs, String lastName, String firstName, String birthDate, String sex,
+                             String nationality, boolean navsActive, boolean fictitious) {
+
+        static PersonItem of(Person person) {
+            return new PersonItem(person.navs().toString(), person.lastName(), person.firstName(),
+                    person.birthDate() == null ? null : person.birthDate().toString(), person.sex(),
+                    person.nationality(), person.navsActive(), person.fictitious());
+        }
     }
 }
